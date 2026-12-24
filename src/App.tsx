@@ -7,7 +7,7 @@ import React, { useState, useEffect } from 'react';
 import { 
   Shield, Users, Vote, Settings, Lock, CheckCircle2, AlertCircle, 
   RefreshCw, Award, Globe, Building2, Check, Download, ExternalLink, 
-  ChevronRight, ArrowLeft, ArrowRight, Printer, Key, Database, X, Plus, Terminal, Edit2, Trash2, Sparkles, User
+  ChevronRight, ArrowLeft, ArrowRight, Printer, Key, Database, X, Plus, Terminal, Edit2, Trash2, Sparkles, User, MessageCircle, MapPin, Phone
 } from 'lucide-react';
 import StarryBackground from './components/StarryBackground';
 import { 
@@ -17,7 +17,7 @@ import {
   addVoterRecord, updateVoterRecord, deleteVoterRecord, generateVoterCredentials,
   addSeat, updateSeat, deleteSeat, addCandidate, updateCandidate, deleteCandidate,
   getFirebaseConfig, saveFirebaseConfig, syncLocalDataToRTDB,
-  getConnectionStatus, addConnectionListener, resetElectionSystem,
+  getConnectionStatus, addConnectionListener, resetElectionSystem, updateAdminSecurity,
   Seat, Candidate, Voter, ElectionMeta, BoothSession
 } from './services/firebase';
 
@@ -36,6 +36,24 @@ function normalizeDriveImageUrl(url?: string): string | undefined {
     return `https://drive.google.com/thumbnail?id=${fileIdMatch[1]}&sz=w400`;
   }
   return trimmed;
+}
+
+function buildWhatsAppInviteUrl(voter: Voter): string | null {
+  const digits = (voter.voter_contact || '').replace(/[^\d]/g, '');
+  if (digits.length < 7) return null;
+  const portalUrl = typeof window !== 'undefined' ? window.location.origin : '';
+  const message = [
+    `As-salamu-alaikum ${voter.name},`,
+    `I hope this message finds you well, This is me Siam. Inviting you to cast your vote through postal Ballot`,
+    `To select your favourite Executives of Kalaigobindapur Youth Club`,
+    ``,
+    `Portal Link: https://executive-election-kyc.pages.dev/`,
+    `Voting ID: ${voter.id}`,
+    `Secret PIN: ${voter.pin}`,
+    ``,
+    `Open the link, select "Postal Portal", and enter your Voting ID and Secret PIN to vote.`,
+  ].join('\n');
+  return `https://wa.me/${digits}?text=${encodeURIComponent(message)}`;
 }
 
 function CandidateAvatar({ url, name, size = 'lg' }: { url?: string; name: string; size?: 'sm' | 'lg' }) {
@@ -737,7 +755,7 @@ function PostalPortalView({ meta, seats, candidates }: {
       setErrorMsg('Voting ID not found.');
       return;
     }
-    if (voter.mode !== 'ABROAD_POSTAL') {
+    if (!voter.is_postal) {
       setErrorMsg('Voter is In-Person EVM. Cannot vote via postal portal.');
       return;
     }
@@ -829,12 +847,25 @@ function PostalPortalView({ meta, seats, candidates }: {
 
       {step === 'ballot' && currentVoter && (
         <div className="space-y-6">
-          <div className="backdrop-blur-md bg-white/10 rounded-2xl border border-white/20 p-5 sm:p-6 shadow-2xl flex items-center justify-between">
-            <div>
-              <span className="text-[10px] font-semibold text-slate-400 uppercase">Voter</span>
-              <h3 className="text-lg font-bold text-white">{currentVoter.name} ({currentVoter.id})</h3>
+          <div className="backdrop-blur-md bg-white/10 rounded-2xl border border-white/20 p-5 sm:p-6 shadow-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="space-y-1.5 min-w-0">
+              <span className="text-[11px] font-semibold text-[#F2C14E] tracking-wide uppercase">Voter Details</span>
+              <h3 className="text-lg sm:text-xl font-bold font-editorial text-white truncate">{currentVoter.name}</h3>
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-300">
+                <span className="font-tabular text-white font-semibold">ID: {currentVoter.id}</span>
+                <span aria-hidden="true" className="text-white/30">·</span>
+                <span className="inline-flex items-center gap-1.5">
+                  <MapPin className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                  <span>{currentVoter.voter_country || 'Country not provided'}</span>
+                </span>
+                <span aria-hidden="true" className="text-white/30">·</span>
+                <span className="inline-flex items-center gap-1.5 font-tabular">
+                  <Phone className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
+                  <span>{currentVoter.voter_contact || 'Contact not provided'}</span>
+                </span>
+              </div>
             </div>
-            <span className="px-3 py-1 bg-amber-500/20 text-amber-300 text-xs font-bold rounded-full border border-amber-500/30">
+            <span className="self-start sm:self-center px-3 py-1 bg-amber-500/20 text-amber-300 text-xs font-bold rounded-full border border-amber-500/30 whitespace-nowrap shrink-0">
               Postal Channel
             </span>
           </div>
@@ -924,11 +955,27 @@ function AdminConsoleView({ meta, seats, candidates, voters, boothSession }: {
   const [isAdminAuth, setIsAdminAuth] = useState<boolean>(false);
   const [adminPinInput, setAdminPinInput] = useState<string>('');
   const [adminError, setAdminError] = useState<string>('');
+  const [adminSuccessMsg, setAdminSuccessMsg] = useState<string>('');
+  const [authMode, setAuthMode] = useState<'login' | 'forgot_verify' | 'forgot_reset'>('login');
+  const [securityAnswerInput, setSecurityAnswerInput] = useState<string>('');
+  const [newPinInput, setNewPinInput] = useState<string>('');
+  const [confirmNewPinInput, setConfirmNewPinInput] = useState<string>('');
+  const [settingsPin, setSettingsPin] = useState<string>(meta.pin || '');
+  const [settingsSQuestion, setSettingsSQuestion] = useState<string>(meta.s_question || '');
   const [adminTab, setAdminTab] = useState<'evm' | 'registry' | 'manager' | 'controls'>('evm');
 
   const [isConnected, setIsConnected] = useState<boolean>(getConnectionStatus());
   const [syncing, setSyncing] = useState<boolean>(false);
   const [syncResult, setSyncResult] = useState<{ success: boolean; error?: string; details?: string } | null>(null);
+  const [toastMsg, setToastMsg] = useState<{ text: string; tone: 'success' | 'error' } | null>(null);
+  const [pendingConfirm, setPendingConfirm] = useState<{
+    title: string;
+    description: string;
+    confirmLabel: string;
+    tone?: 'danger' | 'warning';
+    onConfirm: () => Promise<void> | void;
+  } | null>(null);
+  const [confirmBusy, setConfirmBusy] = useState<boolean>(false);
 
   useEffect(() => {
     const unsubscribe = addConnectionListener((status) => {
@@ -936,6 +983,28 @@ function AdminConsoleView({ meta, seats, candidates, voters, boothSession }: {
     });
     return unsubscribe;
   }, []);
+
+  useEffect(() => {
+    setSettingsPin(meta.pin || '');
+    setSettingsSQuestion(meta.s_question || '');
+  }, [meta.pin, meta.s_question]);
+
+  useEffect(() => {
+    if (!toastMsg) return;
+    const timer = window.setTimeout(() => setToastMsg(null), 4000);
+    return () => window.clearTimeout(timer);
+  }, [toastMsg]);
+
+  useEffect(() => {
+    if (!pendingConfirm) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !confirmBusy) {
+        setPendingConfirm(null);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [pendingConfirm, confirmBusy]);
 
   // EVM Simulation State
   const [simulatedSelections, setSimulatedSelections] = useState<Record<string, string>>({});
@@ -945,7 +1014,9 @@ function AdminConsoleView({ meta, seats, candidates, voters, boothSession }: {
   // Voter Form State (CRUD & Auto-Generator)
   const [voterId, setVoterId] = useState<string>('');
   const [voterName, setVoterName] = useState<string>('');
-  const [voterMode, setVoterMode] = useState<'IN_PERSON' | 'ABROAD_POSTAL'>('IN_PERSON');
+  const [voterIsPostal, setVoterIsPostal] = useState<boolean>(false);
+  const [voterCountry, setVoterCountry] = useState<string>('');
+  const [voterContact, setVoterContact] = useState<string>('');
   const [voterPin, setVoterPin] = useState<string>('');
   const [editingVoterId, setEditingVoterId] = useState<string | null>(null);
 
@@ -964,20 +1035,61 @@ function AdminConsoleView({ meta, seats, candidates, voters, boothSession }: {
 
   const handleAdminLogin = (e: React.FormEvent) => {
     e.preventDefault();
-    if (adminPinInput === '1234') {
+    const activePin = (meta.pin || '1234').trim();
+    if (adminPinInput.trim() === activePin) {
       setIsAdminAuth(true);
       setAdminError('');
+      setAdminSuccessMsg('');
+      setAdminPinInput('');
     } else {
-      setAdminError('Invalid PIN (Default is 1234)');
+      setAdminSuccessMsg('');
+      setAdminError('Incorrect Admin PIN. Please try again or use Forgot PIN.');
     }
   };
 
+  const handleVerifySecurityAnswer = (e: React.FormEvent) => {
+    e.preventDefault();
+    setAdminError('');
+    setAdminSuccessMsg('');
+    const storedAnswer = (meta.s_question || '').trim();
+    if (!storedAnswer) {
+      setAdminError('Security answer is not set in database (meta/s_question) yet.');
+      return;
+    }
+    if (securityAnswerInput.trim().toLowerCase() === storedAnswer.toLowerCase()) {
+      setSecurityAnswerInput('');
+      setAuthMode('forgot_reset');
+    } else {
+      setAdminError('Incorrect answer to the security question.');
+    }
+  };
+
+  const handleResetPinFromForgot = (e: React.FormEvent) => {
+    e.preventDefault();
+    setAdminError('');
+    const trimmed = newPinInput.trim();
+    if (trimmed.length < 4) {
+      setAdminError('New PIN must be at least 4 characters.');
+      return;
+    }
+    if (trimmed !== confirmNewPinInput.trim()) {
+      setAdminError('PIN confirmation does not match.');
+      return;
+    }
+    updateAdminSecurity(trimmed);
+    setNewPinInput('');
+    setConfirmNewPinInput('');
+    setAdminPinInput('');
+    setAuthMode('login');
+    setAdminSuccessMsg('Admin PIN updated in database. Sign in with your new PIN.');
+  };
+
   const sortedSeats = Object.values(seats).sort((a, b) => a.order - b.order);
-  const pendingInPersonVoters = Object.values(voters).filter(v => v.mode === 'IN_PERSON' && !v.has_voted);
+  const pendingInPersonVoters = Object.values(voters).filter(v => !v.is_postal && !v.has_voted);
 
   // Auto-generate credentials button handler
   const handleAutoGenerate = () => {
-    const creds = generateVoterCredentials(voterMode);
+    const creds = generateVoterCredentials(voterIsPostal);
     setVoterId(creds.id);
     setVoterPin(creds.pin);
   };
@@ -986,32 +1098,44 @@ function AdminConsoleView({ meta, seats, candidates, voters, boothSession }: {
     e.preventDefault();
     if (!voterId || !voterName || !voterPin) return;
 
+    const trimmedCountry = voterIsPostal ? voterCountry.trim() : '';
+    const trimmedContact = voterIsPostal ? voterContact.trim() : '';
+
     if (editingVoterId) {
       updateVoterRecord({
         id: voterId,
         name: voterName,
-        mode: voterMode,
+        is_postal: voterIsPostal,
         pin: voterPin,
         has_voted: voters[editingVoterId]?.has_voted || false,
+        ...(trimmedCountry ? { voter_country: trimmedCountry } : {}),
+        ...(trimmedContact ? { voter_contact: trimmedContact } : {}),
         channel: voters[editingVoterId]?.channel,
-        voted_at: voters[editingVoterId]?.voted_at
+        voted_at: voters[editingVoterId]?.voted_at,
+        casted_vote: voters[editingVoterId]?.casted_vote,
       });
       setEditingVoterId(null);
+      setToastMsg({ text: `Voter "${voterName}" updated.`, tone: 'success' });
     } else {
       if (voters[voterId]) {
-        alert('Voter ID already exists.');
+        setToastMsg({ text: 'Voter ID already exists.', tone: 'error' });
         return;
       }
       addVoterRecord({
         id: voterId,
         name: voterName,
-        mode: voterMode,
+        is_postal: voterIsPostal,
         pin: voterPin,
-        has_voted: false
+        has_voted: false,
+        ...(trimmedCountry ? { voter_country: trimmedCountry } : {}),
+        ...(trimmedContact ? { voter_contact: trimmedContact } : {}),
       });
+      setToastMsg({ text: `Voter "${voterName}" added.`, tone: 'success' });
     }
     setVoterId('');
     setVoterName('');
+    setVoterCountry('');
+    setVoterContact('');
     setVoterPin('');
   };
 
@@ -1022,8 +1146,10 @@ function AdminConsoleView({ meta, seats, candidates, voters, boothSession }: {
     if (editingSeatId) {
       updateSeat({ id, title: seatTitle, order: seatOrder });
       setEditingSeatId(null);
+      setToastMsg({ text: `Seat "${seatTitle}" updated.`, tone: 'success' });
     } else {
       addSeat({ id, title: seatTitle, order: seatOrder });
+      setToastMsg({ text: `Seat "${seatTitle}" added.`, tone: 'success' });
     }
     setSeatTitle('');
     setSeatOrder(1);
@@ -1045,8 +1171,10 @@ function AdminConsoleView({ meta, seats, candidates, voters, boothSession }: {
     if (editingCandId) {
       updateCandidate(payload);
       setEditingCandId(null);
+      setToastMsg({ text: `Candidate "${candName}" updated.`, tone: 'success' });
     } else {
       addCandidate(payload);
+      setToastMsg({ text: `Candidate "${candName}" added.`, tone: 'success' });
     }
     setCandName('');
     setCandManifesto('');
@@ -1057,26 +1185,154 @@ function AdminConsoleView({ meta, seats, candidates, voters, boothSession }: {
     return (
       <div className="max-w-md mx-auto backdrop-blur-md bg-white/10 rounded-2xl border border-white/20 p-8 shadow-2xl text-center space-y-6 my-12">
         <div className="w-14 h-14 bg-emerald-500/20 text-emerald-300 rounded-2xl flex items-center justify-center mx-auto border border-emerald-500/30">
-          <Lock className="w-7 h-7" />
+          {authMode === 'login' ? <Lock className="w-7 h-7" /> : <Key className="w-7 h-7" />}
         </div>
-        <h2 className="text-xl font-bold font-editorial text-white">Presiding Officer Login</h2>
+        <div className="space-y-1">
+          <h2 className="text-xl font-bold font-editorial text-white">
+            {authMode === 'login'
+              ? 'Presiding Officer Login'
+              : authMode === 'forgot_verify'
+                ? 'Security Verification'
+                : 'Reset Admin PIN'}
+          </h2>
+          {authMode !== 'login' && (
+            <p className="text-xs text-slate-400">
+              {authMode === 'forgot_verify'
+                ? 'Answer the developer security question to reset your PIN.'
+                : 'Choose a new PIN for Presiding Officer Console access.'}
+            </p>
+          )}
+        </div>
 
-        {adminError && <div className="p-3 rounded-xl bg-rose-500/20 text-rose-300 text-xs border border-rose-500/30">{adminError}</div>}
+        {adminError && (
+          <div className="p-3 rounded-xl bg-rose-500/20 text-rose-300 text-xs border border-rose-500/30">
+            {adminError}
+          </div>
+        )}
+        {adminSuccessMsg && (
+          <div className="p-3 rounded-xl bg-emerald-500/20 text-emerald-300 text-xs border border-emerald-500/30">
+            {adminSuccessMsg}
+          </div>
+        )}
 
-        <form onSubmit={handleAdminLogin} className="space-y-4">
-          <input 
-            type="password"
-            maxLength={6}
-            value={adminPinInput}
-            onChange={e => setAdminPinInput(e.target.value)}
-            placeholder="PIN (1234)"
-            required
-            className="w-full px-4 py-3 bg-black/40 border border-white/20 rounded-xl text-sm text-center font-tabular tracking-widest text-white"
-          />
-          <button type="submit" className="w-full py-3 bg-white text-black text-xs font-semibold rounded-xl hover:bg-slate-200 shadow-lg">
-            Authenticate
-          </button>
-        </form>
+        {authMode === 'login' && (
+          <form onSubmit={handleAdminLogin} className="space-y-4">
+            <input
+              type="password"
+              maxLength={12}
+              value={adminPinInput}
+              onChange={e => setAdminPinInput(e.target.value)}
+              placeholder="Enter Admin PIN"
+              required
+              className="w-full px-4 py-3 bg-black/40 border border-white/20 rounded-xl text-sm text-center font-tabular tracking-widest text-white"
+            />
+            <button type="submit" className="w-full py-3 bg-white text-black text-xs font-semibold rounded-xl hover:bg-slate-200 shadow-lg active:scale-95 transition-transform duration-150">
+              Authenticate
+            </button>
+            <div className="pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setAuthMode('forgot_verify');
+                  setAdminError('');
+                  setAdminSuccessMsg('');
+                  setSecurityAnswerInput('');
+                }}
+                className="text-xs font-medium text-amber-300 hover:text-amber-200 underline underline-offset-4 cursor-pointer"
+              >
+                Forgot PIN?
+              </button>
+            </div>
+          </form>
+        )}
+
+        {authMode === 'forgot_verify' && (
+          <form onSubmit={handleVerifySecurityAnswer} className="space-y-4 text-left">
+            <div className="p-3.5 rounded-xl bg-black/30 border border-white/10 space-y-1">
+              <span className="text-[10px] font-semibold text-amber-300 uppercase tracking-wider">Security Question</span>
+              <p className="text-xs font-medium text-white">
+                What is the childhood name of this portal developer?
+              </p>
+            </div>
+            <input
+              type="text"
+              value={securityAnswerInput}
+              onChange={e => setSecurityAnswerInput(e.target.value)}
+              placeholder="Enter childhood name"
+              required
+              className="w-full px-4 py-3 bg-black/40 border border-white/20 rounded-xl text-sm text-white"
+            />
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setAuthMode('login');
+                  setAdminError('');
+                }}
+                className="flex-1 py-3 border border-white/20 text-white text-xs font-semibold rounded-xl hover:bg-white/10 active:scale-95 transition-transform duration-150"
+              >
+                Back to Login
+              </button>
+              <button
+                type="submit"
+                className="flex-1 py-3 bg-white text-black text-xs font-semibold rounded-xl hover:bg-slate-200 shadow-lg active:scale-95 transition-transform duration-150"
+              >
+                Verify Answer
+              </button>
+            </div>
+          </form>
+        )}
+
+        {authMode === 'forgot_reset' && (
+          <form onSubmit={handleResetPinFromForgot} className="space-y-4 text-left">
+            <div>
+              <label className="block text-[10px] font-semibold text-slate-400 uppercase mb-1">New Admin PIN</label>
+              <input
+                type="password"
+                minLength={4}
+                maxLength={12}
+                value={newPinInput}
+                onChange={e => setNewPinInput(e.target.value)}
+                placeholder="At least 4 characters"
+                required
+                className="w-full px-4 py-3 bg-black/40 border border-white/20 rounded-xl text-sm text-center font-tabular tracking-widest text-white"
+              />
+            </div>
+            <div>
+              <label className="block text-[10px] font-semibold text-slate-400 uppercase mb-1">Confirm New PIN</label>
+              <input
+                type="password"
+                minLength={4}
+                maxLength={12}
+                value={confirmNewPinInput}
+                onChange={e => setConfirmNewPinInput(e.target.value)}
+                placeholder="Re-enter new PIN"
+                required
+                className="w-full px-4 py-3 bg-black/40 border border-white/20 rounded-xl text-sm text-center font-tabular tracking-widest text-white"
+              />
+            </div>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setAuthMode('login');
+                  setAdminError('');
+                  setNewPinInput('');
+                  setConfirmNewPinInput('');
+                }}
+                className="flex-1 py-3 border border-white/20 text-white text-xs font-semibold rounded-xl hover:bg-white/10 active:scale-95 transition-transform duration-150"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="flex-1 py-3 bg-emerald-600 text-white text-xs font-semibold rounded-xl hover:bg-emerald-700 shadow-lg active:scale-95 transition-transform duration-150"
+              >
+                Save New PIN
+              </button>
+            </div>
+          </form>
+        )}
       </div>
     );
   }
@@ -1097,10 +1353,10 @@ function AdminConsoleView({ meta, seats, candidates, voters, boothSession }: {
         </div>
 
         <div className="w-full md:w-auto flex items-center gap-1 bg-black/30 backdrop-blur-md p-1 rounded-xl border border-white/10 overflow-x-auto max-w-full">
-          <button onClick={() => setAdminTab('evm')} className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-all whitespace-nowrap shrink-0 ${adminTab === 'evm' ? 'bg-white/25 text-white shadow' : 'text-slate-300 hover:text-white'}`}>EVM Booth</button>
-          <button onClick={() => setAdminTab('registry')} className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-all whitespace-nowrap shrink-0 ${adminTab === 'registry' ? 'bg-white/25 text-white shadow' : 'text-slate-300 hover:text-white'}`}>Voter Registry (CRUD)</button>
-          <button onClick={() => setAdminTab('manager')} className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-all whitespace-nowrap shrink-0 ${adminTab === 'manager' ? 'bg-white/25 text-white shadow' : 'text-slate-300 hover:text-white'}`}>Seats & Candidates</button>
-          <button onClick={() => setAdminTab('controls')} className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-all whitespace-nowrap shrink-0 ${adminTab === 'controls' ? 'bg-white/25 text-white shadow' : 'text-slate-300 hover:text-white'}`}>Election Controls</button>
+          <button type="button" onClick={() => setAdminTab('evm')} className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-all whitespace-nowrap shrink-0 ${adminTab === 'evm' ? 'bg-white/25 text-white shadow' : 'text-slate-300 hover:text-white'}`}>EVM Booth</button>
+          <button type="button" onClick={() => setAdminTab('registry')} className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-all whitespace-nowrap shrink-0 ${adminTab === 'registry' ? 'bg-white/25 text-white shadow' : 'text-slate-300 hover:text-white'}`}>Voter Registry (CRUD)</button>
+          <button type="button" onClick={() => setAdminTab('manager')} className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-all whitespace-nowrap shrink-0 ${adminTab === 'manager' ? 'bg-white/25 text-white shadow' : 'text-slate-300 hover:text-white'}`}>Seats & Candidates</button>
+          <button type="button" onClick={() => setAdminTab('controls')} className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-all whitespace-nowrap shrink-0 ${adminTab === 'controls' ? 'bg-white/25 text-white shadow' : 'text-slate-300 hover:text-white'}`}>Election Controls</button>
         </div>
       </div>
 
@@ -1121,6 +1377,7 @@ function AdminConsoleView({ meta, seats, candidates, voters, boothSession }: {
                       <p className="text-xs font-tabular text-slate-400">ID: {v.id}</p>
                     </div>
                     <button
+                      type="button"
                       onClick={() => {
                         authorizeBooth(v.id);
                         setSimulatedSelections({});
@@ -1141,7 +1398,7 @@ function AdminConsoleView({ meta, seats, candidates, voters, boothSession }: {
             <div className="backdrop-blur-md bg-black/80 text-white rounded-3xl p-6 border border-white/20 shadow-2xl space-y-6">
               <div className="flex items-center justify-between border-b border-white/10 pb-4">
                 <h4 className="font-bold text-lg flex items-center gap-2"><Terminal className="w-5 h-5 text-amber-400" /> EVM Simulator</h4>
-                <button onClick={() => setShowSimulateDrawer(false)} className="text-slate-400 hover:text-white">Close</button>
+                <button type="button" onClick={() => setShowSimulateDrawer(false)} className="text-slate-400 hover:text-white">Close</button>
               </div>
 
               <SectionSeatBallot
@@ -1155,7 +1412,7 @@ function AdminConsoleView({ meta, seats, candidates, voters, boothSession }: {
                   castBoothVote(simulatedSelections);
                   setShowSimulateDrawer(false);
                   setEvmSeatIndex(0);
-                  alert('EVM Vote Cast & Synced!');
+                  setToastMsg({ text: 'EVM Vote Cast & Synced!', tone: 'success' });
                 }}
                 finishLabel="Cast EVM Ballot"
               />
@@ -1184,14 +1441,14 @@ function AdminConsoleView({ meta, seats, candidates, voters, boothSession }: {
               )}
             </div>
 
-            <form onSubmit={handleSaveVoter} className="grid grid-cols-1 sm:grid-cols-4 gap-4">
+            <form onSubmit={handleSaveVoter} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
               <div>
                 <label className="block text-[10px] font-semibold text-slate-400 uppercase mb-1">Voting ID</label>
                 <input 
                   type="text"
                   value={voterId}
                   onChange={e => setVoterId(e.target.value)}
-                  placeholder="KYC-106"
+                  placeholder={voterIsPostal ? 'KYC-206' : 'KYC-106'}
                   required
                   disabled={!!editingVoterId}
                   className="w-full px-3.5 py-2.5 bg-black/40 border border-white/20 rounded-xl text-xs text-white font-tabular"
@@ -1211,12 +1468,19 @@ function AdminConsoleView({ meta, seats, candidates, voters, boothSession }: {
               <div>
                 <label className="block text-[10px] font-semibold text-slate-400 uppercase mb-1">Channel</label>
                 <select
-                  value={voterMode}
-                  onChange={e => setVoterMode(e.target.value as any)}
+                  value={voterIsPostal ? 'POSTAL' : 'IN_PERSON'}
+                  onChange={e => {
+                    const isPostal = e.target.value === 'POSTAL';
+                    setVoterIsPostal(isPostal);
+                    if (!isPostal) {
+                      setVoterCountry('');
+                      setVoterContact('');
+                    }
+                  }}
                   className="w-full px-3.5 py-2.5 bg-black/40 border border-white/20 rounded-xl text-xs text-white"
                 >
                   <option value="IN_PERSON" className="bg-slate-900">In-Person (EVM)</option>
-                  <option value="ABROAD_POSTAL" className="bg-slate-900">Abroad Postal</option>
+                  <option value="POSTAL" className="bg-slate-900">Abroad Postal</option>
                 </select>
               </div>
               <div>
@@ -1230,11 +1494,45 @@ function AdminConsoleView({ meta, seats, candidates, voters, boothSession }: {
                     required
                     className="w-full px-3.5 py-2.5 bg-black/40 border border-white/20 rounded-xl text-xs text-white font-tabular"
                   />
-                  <button type="submit" className="px-5 py-2.5 bg-white text-black text-xs font-semibold rounded-xl hover:bg-slate-200 shrink-0 shadow-lg">
-                    {editingVoterId ? 'Update' : 'Add'}
-                  </button>
+                  {!voterIsPostal && (
+                    <button type="submit" className="px-5 py-2.5 bg-white text-black text-xs font-semibold rounded-xl hover:bg-slate-200 shrink-0 shadow-lg">
+                      {editingVoterId ? 'Update' : 'Add'}
+                    </button>
+                  )}
                 </div>
               </div>
+
+              {voterIsPostal && (
+                <>
+                  <div>
+                    <label className="block text-[10px] font-semibold text-slate-400 uppercase mb-1">Voter Country</label>
+                    <input
+                      type="text"
+                      value={voterCountry}
+                      onChange={e => setVoterCountry(e.target.value)}
+                      placeholder="e.g. United Kingdom"
+                      required
+                      className="w-full px-3.5 py-2.5 bg-black/40 border border-white/20 rounded-xl text-xs text-white"
+                    />
+                  </div>
+                  <div className="sm:col-span-1 lg:col-span-3">
+                    <label className="block text-[10px] font-semibold text-slate-400 uppercase mb-1">Voter Contact (WhatsApp with Country Code)</label>
+                    <div className="flex gap-2">
+                      <input
+                        type="tel"
+                        value={voterContact}
+                        onChange={e => setVoterContact(e.target.value)}
+                        placeholder="+44 7700 900123"
+                        required
+                        className="w-full px-3.5 py-2.5 bg-black/40 border border-white/20 rounded-xl text-xs text-white font-tabular"
+                      />
+                      <button type="submit" className="px-5 py-2.5 bg-white text-black text-xs font-semibold rounded-xl hover:bg-slate-200 shrink-0 shadow-lg">
+                        {editingVoterId ? 'Update' : 'Add'}
+                      </button>
+                    </div>
+                  </div>
+                </>
+              )}
             </form>
           </div>
 
@@ -1249,33 +1547,69 @@ function AdminConsoleView({ meta, seats, candidates, voters, boothSession }: {
                   <tr>
                     <th className="p-3.5">ID</th>
                     <th className="p-3.5">Name</th>
-                    <th className="p-3.5">Mode</th>
+                    <th className="p-3.5">Channel</th>
+                    <th className="p-3.5">Country &amp; Contact</th>
                     <th className="p-3.5">PIN</th>
                     <th className="p-3.5">Status</th>
                     <th className="p-3.5 text-right">CRUD Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-white/10">
-                  {Object.values(voters).map(v => (
+                  {Object.values(voters).map(v => {
+                    const inviteUrl = v.is_postal ? buildWhatsAppInviteUrl(v) : null;
+                    return (
                     <tr key={v.id} className="hover:bg-white/5">
-                      <td className="p-3.5 font-tabular font-bold text-white">{v.id}</td>
+                      <td className="p-3.5 font-tabular font-bold text-white whitespace-nowrap">{v.id}</td>
                       <td className="p-3.5 font-semibold text-white">{v.name}</td>
-                      <td className="p-3.5">
-                        <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${v.mode === 'IN_PERSON' ? 'bg-emerald-500/20 text-emerald-300' : 'bg-amber-500/20 text-amber-300'}`}>
-                          {v.mode}
+                      <td className="p-3.5 whitespace-nowrap">
+                        <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${v.is_postal ? 'bg-amber-500/20 text-amber-300' : 'bg-emerald-500/20 text-emerald-300'}`}>
+                          {v.is_postal ? 'Postal' : 'EVM'}
                         </span>
                       </td>
-                      <td className="p-3.5 font-tabular text-slate-300">{v.pin}</td>
-                      <td className="p-3.5">
+                      <td className="p-3.5 text-slate-300">
+                        {v.is_postal ? (
+                          <div className="space-y-0.5">
+                            <p className="text-white font-medium">{v.voter_country || '—'}</p>
+                            <p className="text-[11px] font-tabular text-slate-400">{v.voter_contact || 'No contact'}</p>
+                          </div>
+                        ) : (
+                          <span className="text-slate-500">—</span>
+                        )}
+                      </td>
+                      <td className="p-3.5 font-tabular text-slate-300 whitespace-nowrap">{v.pin}</td>
+                      <td className="p-3.5 whitespace-nowrap">
                         {v.has_voted ? <span className="text-emerald-400 font-semibold">Voted</span> : <span className="text-slate-400">Pending</span>}
                       </td>
-                      <td className="p-3.5 text-right space-x-2">
+                      <td className="p-3.5 text-right whitespace-nowrap space-x-2">
+                        {v.is_postal && (
+                          inviteUrl ? (
+                            <a
+                              href={inviteUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 px-2.5 py-1 bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 rounded text-[10px] font-semibold hover:bg-emerald-500/30 active:scale-95 transition-transform duration-150"
+                            >
+                              <MessageCircle className="w-3 h-3" /> Invite
+                            </a>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setToastMsg({ text: `Add a valid WhatsApp contact number with country code for ${v.name} first.`, tone: 'error' })}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 bg-white/10 text-slate-400 rounded text-[10px] hover:bg-white/15 active:scale-95 transition-transform duration-150"
+                            >
+                              <MessageCircle className="w-3 h-3" /> Invite
+                            </button>
+                          )
+                        )}
                         <button
+                          type="button"
                           onClick={() => {
                             setEditingVoterId(v.id);
                             setVoterId(v.id);
                             setVoterName(v.name);
-                            setVoterMode(v.mode);
+                            setVoterIsPostal(Boolean(v.is_postal));
+                            setVoterCountry(v.voter_country || '');
+                            setVoterContact(v.voter_contact || '');
                             setVoterPin(v.pin);
                           }}
                           className="px-2.5 py-1 bg-white/20 text-white rounded text-[10px] hover:bg-white/30 active:scale-95 transition-transform duration-150"
@@ -1283,8 +1617,28 @@ function AdminConsoleView({ meta, seats, candidates, voters, boothSession }: {
                           <Edit2 className="w-3 h-3 inline" /> Edit
                         </button>
                         <button
+                          type="button"
                           onClick={() => {
-                            if (confirm(`Delete voter ${v.name}?`)) deleteVoterRecord(v.id);
+                            setPendingConfirm({
+                              title: `Delete Voter "${v.name}"?`,
+                              description: v.has_voted
+                                ? `Removes voter ${v.id} and decrements all candidate votes recorded in their casted ballot (${v.casted_vote || 'tracked ballot'}).`
+                                : `Permanently removes voter ${v.id} from the voter registry.`,
+                              confirmLabel: 'Delete Voter',
+                              tone: 'danger',
+                              onConfirm: () => {
+                                deleteVoterRecord(v.id);
+                                if (editingVoterId === v.id) {
+                                  setEditingVoterId(null);
+                                  setVoterId('');
+                                  setVoterName('');
+                                  setVoterCountry('');
+                                  setVoterContact('');
+                                  setVoterPin('');
+                                }
+                                setToastMsg({ text: `Voter "${v.name}" deleted.`, tone: 'success' });
+                              },
+                            });
                           }}
                           className="px-2.5 py-1 bg-rose-500/20 text-rose-300 rounded text-[10px] hover:bg-rose-500/30 active:scale-95 transition-transform duration-150"
                         >
@@ -1292,7 +1646,8 @@ function AdminConsoleView({ meta, seats, candidates, voters, boothSession }: {
                         </button>
                       </td>
                     </tr>
-                  ))}
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -1343,8 +1698,30 @@ function AdminConsoleView({ meta, seats, candidates, voters, boothSession }: {
                     <p className="text-[10px] text-slate-400">Order: {seat.order}</p>
                   </div>
                   <div className="space-x-1">
-                    <button onClick={() => { setEditingSeatId(seat.id); setSeatTitle(seat.title); setSeatOrder(seat.order); }} className="px-2 py-1 bg-white/20 text-white rounded text-[10px] active:scale-95 transition-transform duration-150">Edit</button>
-                    <button onClick={() => { if(confirm('Delete seat?')) deleteSeat(seat.id); }} className="px-2 py-1 bg-rose-500/20 text-rose-300 rounded text-[10px] active:scale-95 transition-transform duration-150">Del</button>
+                    <button type="button" onClick={() => { setEditingSeatId(seat.id); setSeatTitle(seat.title); setSeatOrder(seat.order); }} className="px-2 py-1 bg-white/20 text-white rounded text-[10px] active:scale-95 transition-transform duration-150">Edit</button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPendingConfirm({
+                          title: `Delete Seat "${seat.title}"?`,
+                          description: 'Permanently removes this executive seat and deactivates its candidates from future ballots.',
+                          confirmLabel: 'Delete Seat',
+                          tone: 'danger',
+                          onConfirm: () => {
+                            deleteSeat(seat.id);
+                            if (editingSeatId === seat.id) {
+                              setEditingSeatId(null);
+                              setSeatTitle('');
+                              setSeatOrder(1);
+                            }
+                            setToastMsg({ text: `Seat "${seat.title}" deleted.`, tone: 'success' });
+                          },
+                        });
+                      }}
+                      className="px-2 py-1 bg-rose-500/20 text-rose-300 rounded text-[10px] active:scale-95 transition-transform duration-150"
+                    >
+                      Del
+                    </button>
                   </div>
                 </div>
               ))}
@@ -1429,8 +1806,31 @@ function AdminConsoleView({ meta, seats, candidates, voters, boothSession }: {
                       <p className="text-[10px] text-slate-400 truncate">Seat: {seatObj?.title}</p>
                     </div>
                     <div className="space-x-1 shrink-0">
-                      <button onClick={() => { setEditingCandId(c.id); setCandName(c.name); setCandSeatId(c.seat_id); setCandButtonNo(c.button_no); setCandManifesto(c.manifesto || ''); setCandProfileUrl(c.profile_image_url || ''); }} className="px-2 py-1 bg-white/20 text-white rounded text-[10px] active:scale-95 transition-transform duration-150">Edit</button>
-                      <button onClick={() => { if(confirm('Delete candidate?')) deleteCandidate(c.id); }} className="px-2 py-1 bg-rose-500/20 text-rose-300 rounded text-[10px] active:scale-95 transition-transform duration-150">Del</button>
+                      <button type="button" onClick={() => { setEditingCandId(c.id); setCandName(c.name); setCandSeatId(c.seat_id); setCandButtonNo(c.button_no); setCandManifesto(c.manifesto || ''); setCandProfileUrl(c.profile_image_url || ''); }} className="px-2 py-1 bg-white/20 text-white rounded text-[10px] active:scale-95 transition-transform duration-150">Edit</button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPendingConfirm({
+                            title: `Delete Candidate "${c.name}"?`,
+                            description: 'Removes this candidate while keeping every existing candidate index slot locked so votes never transfer to another candidate.',
+                            confirmLabel: 'Delete Candidate',
+                            tone: 'danger',
+                            onConfirm: () => {
+                              deleteCandidate(c.id);
+                              if (editingCandId === c.id) {
+                                setEditingCandId(null);
+                                setCandName('');
+                                setCandManifesto('');
+                                setCandProfileUrl('');
+                              }
+                              setToastMsg({ text: `Candidate "${c.name}" deleted.`, tone: 'success' });
+                            },
+                          });
+                        }}
+                        className="px-2 py-1 bg-rose-500/20 text-rose-300 rounded text-[10px] active:scale-95 transition-transform duration-150"
+                      >
+                        Del
+                      </button>
                     </div>
                   </div>
                 );
@@ -1448,11 +1848,13 @@ function AdminConsoleView({ meta, seats, candidates, voters, boothSession }: {
             <div className="p-5 rounded-xl border border-white/10 bg-black/30 space-y-3">
               <h4 className="font-bold text-sm text-white">Status: {meta.status}</h4>
               <button
+                type="button"
                 onClick={() => {
-                  toggleElectionStatus(meta.status === 'OPEN' ? 'CLOSED' : 'OPEN');
-                  window.location.reload();
+                  const next = meta.status === 'OPEN' ? 'CLOSED' : 'OPEN';
+                  toggleElectionStatus(next);
+                  setToastMsg({ text: `Election is now ${next}.`, tone: 'success' });
                 }}
-                className={`w-full py-2.5 rounded-xl text-xs font-semibold text-white ${meta.status === 'OPEN' ? 'bg-rose-600' : 'bg-emerald-600'}`}
+                className={`w-full py-2.5 rounded-xl text-xs font-semibold text-white active:scale-95 transition-transform duration-150 ${meta.status === 'OPEN' ? 'bg-rose-600' : 'bg-emerald-600'}`}
               >
                 {meta.status === 'OPEN' ? 'Close Election' : 'Open Election'}
               </button>
@@ -1460,14 +1862,21 @@ function AdminConsoleView({ meta, seats, candidates, voters, boothSession }: {
 
             <div className="p-5 rounded-xl border border-white/10 bg-black/30 space-y-3">
               <h4 className="font-bold text-sm text-white">Flush Batch Tallies</h4>
-              <button onClick={() => { forcePublish(); alert('Flushed!'); window.location.reload(); }} className="w-full py-2.5 bg-white text-black text-xs font-semibold rounded-xl hover:bg-slate-200">
+              <button
+                type="button"
+                onClick={() => {
+                  forcePublish();
+                  setToastMsg({ text: 'Pending batch tallies flushed to live board.', tone: 'success' });
+                }}
+                className="w-full py-2.5 bg-white text-black text-xs font-semibold rounded-xl hover:bg-slate-200 active:scale-95 transition-transform duration-150"
+              >
                 Force Publish Batch
               </button>
             </div>
 
             <div className="p-5 rounded-xl border border-white/10 bg-black/30 space-y-3">
               <h4 className="font-bold text-sm text-white">Export Report</h4>
-              <button onClick={() => {
+              <button type="button" onClick={() => {
                 const report = { meta, votersCount: Object.keys(voters).length };
                 const blob = new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' });
                 const url = URL.createObjectURL(blob);
@@ -1484,6 +1893,7 @@ function AdminConsoleView({ meta, seats, candidates, voters, boothSession }: {
               <h4 className="font-bold text-sm text-white">Firebase RTDB Sync</h4>
               <p className="text-[11px] text-slate-400">Push all local seats, candidates, voters, and tallies to Firebase Realtime Database.</p>
               <button 
+                type="button"
                 onClick={async () => {
                   setSyncing(true);
                   setSyncResult(null);
@@ -1525,20 +1935,169 @@ function AdminConsoleView({ meta, seats, candidates, voters, boothSession }: {
               )}
             </div>
 
+            <div className="p-5 rounded-xl border border-white/10 bg-black/30 space-y-3 sm:col-span-2">
+              <h4 className="font-bold text-sm text-white">Admin Access Security</h4>
+              <p className="text-[11px] text-slate-400">
+                Stored inside <span className="font-mono text-slate-300">meta/pin</span> and <span className="font-mono text-slate-300">meta/s_question</span> in Firebase RTDB.
+              </p>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (settingsPin.trim().length < 4) {
+                    setToastMsg({ text: 'Admin PIN must be at least 4 characters.', tone: 'error' });
+                    return;
+                  }
+                  updateAdminSecurity(settingsPin, settingsSQuestion);
+                  setToastMsg({ text: 'Admin PIN and security answer updated in database.', tone: 'success' });
+                }}
+                className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end"
+              >
+                <div>
+                  <label className="block text-[10px] font-semibold text-slate-400 uppercase mb-1">Admin Login PIN</label>
+                  <input
+                    type="text"
+                    minLength={4}
+                    maxLength={12}
+                    value={settingsPin}
+                    onChange={e => setSettingsPin(e.target.value)}
+                    placeholder="Admin PIN"
+                    required
+                    className="w-full px-3 py-2 bg-black/40 border border-white/20 rounded-xl text-xs text-white font-tabular"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-semibold text-slate-400 uppercase mb-1">Childhood Name Answer</label>
+                  <input
+                    type="text"
+                    value={settingsSQuestion}
+                    onChange={e => setSettingsSQuestion(e.target.value)}
+                    placeholder="Portal developer childhood name"
+                    className="w-full px-3 py-2 bg-black/40 border border-white/20 rounded-xl text-xs text-white"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  className="w-full py-2.5 bg-white text-black text-xs font-semibold rounded-xl hover:bg-slate-200 active:scale-95 transition-transform duration-150"
+                >
+                  Save Security Settings
+                </button>
+              </form>
+            </div>
+
             <div className="p-5 rounded-xl border border-rose-500/30 bg-rose-950/20 space-y-3">
               <h4 className="font-bold text-sm text-rose-300">System Reset (Clear All Votes)</h4>
               <p className="text-[11px] text-slate-400">Zeroes out all vote tallies, ballot counts, and resets all voter voting statuses back to pending.</p>
               <button
+                type="button"
                 onClick={() => {
-                  if (confirm('WARNING: Are you sure you want to completely reset the system and clear all votes? This action cannot be undone.')) {
-                    resetElectionSystem();
-                    alert('Election system has been successfully reset.');
-                    window.location.reload();
-                  }
+                  setPendingConfirm({
+                    title: 'Reset Entire Election System?',
+                    description: 'Zeroes out all vote tallies and ballot counts, resets all voter statuses to Pending, and clears every casted_vote record while keeping voter accounts, seats, and candidates. This cannot be undone.',
+                    confirmLabel: 'Confirm System Reset',
+                    tone: 'danger',
+                    onConfirm: async () => {
+                      await resetElectionSystem();
+                      setToastMsg({ text: 'Election system has been reset and synced.', tone: 'success' });
+                    },
+                  });
                 }}
-                className="w-full py-2.5 bg-rose-600 text-white text-xs font-semibold rounded-xl hover:bg-rose-700 shadow-lg cursor-pointer"
+                className="w-full py-2.5 bg-rose-600 text-white text-xs font-semibold rounded-xl hover:bg-rose-700 shadow-lg cursor-pointer active:scale-95 transition-transform duration-150"
               >
                 Reset Entire System
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Non-blocking Toast Banner */}
+      {toastMsg && (
+        <div
+          role="status"
+          className={`fixed bottom-5 right-5 z-50 max-w-sm backdrop-blur-xl rounded-2xl border px-4 py-3 shadow-2xl flex items-center gap-3 text-xs font-medium ${
+            toastMsg.tone === 'error'
+              ? 'bg-rose-950/90 border-rose-400/30 text-rose-200'
+              : 'bg-[#141821]/95 border-emerald-400/30 text-emerald-200'
+          }`}
+        >
+          {toastMsg.tone === 'error' ? (
+            <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
+          ) : (
+            <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+          )}
+          <span className="flex-1">{toastMsg.text}</span>
+          <button
+            type="button"
+            onClick={() => setToastMsg(null)}
+            aria-label="Dismiss notification"
+            className="text-slate-400 hover:text-white p-1"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
+      {/* In-App Glassmorphic Confirmation Modal */}
+      {pendingConfirm && (
+        <div
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-md flex items-center justify-center p-4"
+          onClick={() => {
+            if (!confirmBusy) setPendingConfirm(null);
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md backdrop-blur-xl bg-[#141821]/95 border border-white/20 rounded-3xl p-6 shadow-2xl text-white space-y-5"
+          >
+            <div className="flex items-start gap-3">
+              <div
+                className={`w-10 h-10 rounded-2xl flex items-center justify-center shrink-0 border ${
+                  pendingConfirm.tone === 'warning'
+                    ? 'bg-amber-500/20 border-amber-400/30 text-amber-300'
+                    : 'bg-rose-500/20 border-rose-400/30 text-rose-300'
+                }`}
+              >
+                <AlertCircle className="w-5 h-5" />
+              </div>
+              <div className="flex-1 space-y-1.5">
+                <h3 className="text-base font-bold font-editorial text-white">{pendingConfirm.title}</h3>
+                <p className="text-xs text-slate-300 leading-relaxed">{pendingConfirm.description}</p>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-3 pt-2 border-t border-white/10">
+              <button
+                type="button"
+                disabled={confirmBusy}
+                onClick={() => setPendingConfirm(null)}
+                className="min-h-[40px] px-4 py-2 rounded-xl border border-white/20 bg-white/5 hover:bg-white/10 text-xs font-semibold text-slate-200 disabled:opacity-50 active:scale-95 transition-transform duration-150"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={confirmBusy}
+                onClick={async () => {
+                  try {
+                    setConfirmBusy(true);
+                    await pendingConfirm.onConfirm();
+                    setPendingConfirm(null);
+                  } catch (err: any) {
+                    setToastMsg({ text: err?.message || 'Action failed. Please try again.', tone: 'error' });
+                  } finally {
+                    setConfirmBusy(false);
+                  }
+                }}
+                className={`min-h-[40px] px-5 py-2 rounded-xl text-xs font-semibold text-white shadow-lg disabled:opacity-50 active:scale-95 transition-transform duration-150 flex items-center gap-2 ${
+                  pendingConfirm.tone === 'warning'
+                    ? 'bg-amber-600 hover:bg-amber-700'
+                    : 'bg-rose-600 hover:bg-rose-700'
+                }`}
+              >
+                {confirmBusy && <RefreshCw className="w-3.5 h-3.5 animate-spin" />}
+                <span>{pendingConfirm.confirmLabel}</span>
               </button>
             </div>
           </div>
