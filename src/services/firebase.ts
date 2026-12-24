@@ -696,6 +696,79 @@ export function deleteVoterRecord(voterId: string): void {
   window.dispatchEvent(new Event('storage_updated'));
 }
 
+export function revokeVoterVote(voterId: string): { success: boolean; error?: string } {
+  const voters = { ...getVoters() };
+  const voter = voters[voterId];
+  if (!voter) {
+    return { success: false, error: 'Voter not found.' };
+  }
+  if (!voter.has_voted) {
+    return { success: false, error: 'Voter has not cast a ballot yet.' };
+  }
+
+  if (voter.casted_vote) {
+    const live = { ...getLiveTallies() };
+    const published = { ...getPublishedTallies() };
+    const meta = { ...getElectionMeta() };
+    const indexMap = ensureCandidateIndexMapSync(getCandidates(), false);
+
+    const voteBits = voter.casted_vote.split(',').map(s => s.trim());
+    const wasPublished =
+      voter.channel === 'POSTAL' || meta.total_ballots_cast <= meta.last_published_at_vote;
+
+    voteBits.forEach((bit, idx) => {
+      if (bit === '1') {
+        const slot = indexMap.find(entry => entry.index === idx);
+        if (slot && slot.active && slot.cand_id) {
+          const candId = slot.cand_id;
+          if (live[candId] && live[candId] > 0) {
+            live[candId] -= 1;
+          }
+          if (wasPublished && published[candId] && published[candId] > 0) {
+            published[candId] -= 1;
+          }
+          if (published[candId] > (live[candId] || 0)) {
+            published[candId] = live[candId] || 0;
+          }
+        }
+      }
+    });
+
+    meta.total_ballots_cast = Math.max(0, meta.total_ballots_cast - 1);
+    if (wasPublished) {
+      meta.last_published_at_vote = Math.max(0, meta.last_published_at_vote - 1);
+    }
+    meta.last_published_at_vote = Math.min(meta.last_published_at_vote, meta.total_ballots_cast);
+
+    cachedLiveTallies = live;
+    cachedPublishedTallies = published;
+    cachedMeta = meta;
+
+    saveLocalStorage('kyc_election_live_tallies', live);
+    saveLocalStorage('kyc_election_published_tallies', published);
+    saveLocalStorage('kyc_election_meta', meta);
+
+    set(ref(rtdb, 'live_tallies'), live).catch(() => {});
+    set(ref(rtdb, 'published_tallies'), published).catch(() => {});
+    set(ref(rtdb, 'meta'), meta).catch(() => {});
+  }
+
+  // Reset voting status cleanly without undefined fields in RTDB
+  const { channel: _c, voted_at: _vt, casted_vote: _cv, ...base } = voter;
+  const updatedVoter: Voter = {
+    ...base,
+    has_voted: false,
+  };
+
+  voters[voterId] = updatedVoter;
+  cachedVoters = voters;
+  saveLocalStorage('kyc_election_voters', voters);
+  set(ref(rtdb, `voters/${voterId}`), updatedVoter).catch(() => {});
+  window.dispatchEvent(new Event('storage_updated'));
+
+  return { success: true };
+}
+
 export async function resetElectionSystem(): Promise<void> {
   deletedSeatIds.clear();
   deletedCandidateIds.clear();

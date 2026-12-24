@@ -7,14 +7,14 @@ import React, { useState, useEffect } from 'react';
 import { 
   Shield, Users, Vote, Settings, Lock, CheckCircle2, AlertCircle, 
   RefreshCw, Award, Globe, Building2, Check, Download, ExternalLink, 
-  ChevronRight, ArrowLeft, ArrowRight, Printer, Key, Database, X, Plus, Terminal, Edit2, Trash2, Sparkles, User, MessageCircle, MapPin, Phone
+  ChevronRight, ArrowLeft, ArrowRight, Printer, Key, Database, X, Plus, Terminal, Edit2, Trash2, Sparkles, User, MessageCircle, MapPin, Phone, RotateCcw, Search, Filter
 } from 'lucide-react';
 import StarryBackground from './components/StarryBackground';
 import { 
   getElectionMeta, getSeats, getCandidates, getVoters, getLiveTallies, 
   getPublishedTallies, getBoothSession, saveBoothSession, castPostalBallot, 
   authorizeBooth, castBoothVote, toggleElectionStatus, forcePublish,
-  addVoterRecord, updateVoterRecord, deleteVoterRecord, generateVoterCredentials,
+  addVoterRecord, updateVoterRecord, deleteVoterRecord, revokeVoterVote, generateVoterCredentials,
   addSeat, updateSeat, deleteSeat, addCandidate, updateCandidate, deleteCandidate,
   getFirebaseConfig, saveFirebaseConfig, syncLocalDataToRTDB,
   getConnectionStatus, addConnectionListener, resetElectionSystem, updateAdminSecurity,
@@ -41,17 +41,19 @@ function normalizeDriveImageUrl(url?: string): string | undefined {
 function buildWhatsAppInviteUrl(voter: Voter): string | null {
   const digits = (voter.voter_contact || '').replace(/[^\d]/g, '');
   if (digits.length < 7) return null;
-  const portalUrl = typeof window !== 'undefined' ? window.location.origin : '';
+  const directPostalUrl = typeof window !== 'undefined'
+    ? `${window.location.origin}/postalballot`
+    : 'https://executive-election-kyc.pages.dev/postalballot';
   const message = [
     `As-salamu-alaikum ${voter.name},`,
     `I hope this message finds you well, This is me Siam. Inviting you to cast your vote through postal Ballot`,
     `To select your favourite Executives of Kalaigobindapur Youth Club`,
     ``,
-    `Portal Link: https://executive-election-kyc.pages.dev/`,
+    `Portal Link: ${directPostalUrl}`,
     `Voting ID: ${voter.id}`,
     `Secret PIN: ${voter.pin}`,
     ``,
-    `Open the link, select "Postal Portal", and enter your Voting ID and Secret PIN to vote.`,
+    `Open the link directly to cast your postal ballot with your Voting ID and Secret PIN.`,
   ].join('\n');
   return `https://wa.me/${digits}?text=${encodeURIComponent(message)}`;
 }
@@ -240,8 +242,21 @@ function SectionSeatBallot({
   );
 }
 
+function parseInitialTab(): 'results' | 'postal' | 'admin' {
+  if (typeof window === 'undefined') return 'results';
+  const path = window.location.pathname.toLowerCase();
+  const hash = window.location.hash.toLowerCase();
+  if (path.includes('postal') || hash.includes('postal')) {
+    return 'postal';
+  }
+  if (path.includes('admin') || hash.includes('admin')) {
+    return 'admin';
+  }
+  return 'results';
+}
+
 export default function App() {
-  const [activeTab, setActiveTab] = useState<'results' | 'postal' | 'admin'>('results');
+  const [activeTab, setActiveTab] = useState<'results' | 'postal' | 'admin'>(parseInitialTab);
   const [meta, setMeta] = useState<ElectionMeta>(getElectionMeta());
   const [seats, setSeats] = useState<Record<string, Seat>>(getSeats());
   const [candidates, setCandidates] = useState<Record<string, Candidate>>(getCandidates());
@@ -252,6 +267,28 @@ export default function App() {
 
   const [showConfigModal, setShowConfigModal] = useState<boolean>(false);
   const [firebaseConfigInput, setFirebaseConfigInput] = useState(getFirebaseConfig());
+
+  const handleTabChange = (newTab: 'results' | 'postal' | 'admin', pushHistory = true) => {
+    setActiveTab(newTab);
+    if (pushHistory && typeof window !== 'undefined') {
+      const targetPath = newTab === 'postal' ? '/postalballot' : newTab === 'admin' ? '/admin' : '/';
+      if (window.location.pathname !== targetPath) {
+        window.history.pushState({ tab: newTab }, '', targetPath);
+      }
+    }
+  };
+
+  useEffect(() => {
+    const handleUrlChange = () => {
+      setActiveTab(parseInitialTab());
+    };
+    window.addEventListener('popstate', handleUrlChange);
+    window.addEventListener('hashchange', handleUrlChange);
+    return () => {
+      window.removeEventListener('popstate', handleUrlChange);
+      window.removeEventListener('hashchange', handleUrlChange);
+    };
+  }, []);
 
   useEffect(() => {
     const handleStorageUpdate = () => {
@@ -322,7 +359,7 @@ export default function App() {
           {/* Navigation Tabs */}
           <nav className="w-full md:w-auto grid grid-cols-3 md:flex md:items-center gap-1 bg-white/[0.06] backdrop-blur-md p-1 rounded-xl border border-white/10 shrink-0">
             <button
-              onClick={() => setActiveTab('results')}
+              onClick={() => handleTabChange('results')}
               className={`px-2 py-1.5 sm:px-3.5 sm:py-2 text-[11px] sm:text-xs font-semibold rounded-lg transition-all duration-150 whitespace-nowrap shrink-0 flex items-center justify-center gap-1.5 min-h-[36px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F2C14E]/60 ${
                 activeTab === 'results' 
                   ? 'bg-white/20 text-white shadow-sm border border-white/25' 
@@ -333,7 +370,7 @@ export default function App() {
               <span>Live Results</span>
             </button>
             <button
-              onClick={() => setActiveTab('postal')}
+              onClick={() => handleTabChange('postal')}
               className={`px-2 py-1.5 sm:px-3.5 sm:py-2 text-[11px] sm:text-xs font-semibold rounded-lg transition-all duration-150 whitespace-nowrap shrink-0 flex items-center justify-center gap-1.5 min-h-[36px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E87A3E]/60 ${
                 activeTab === 'postal' 
                   ? 'bg-white/20 text-white shadow-sm border border-white/25' 
@@ -345,7 +382,7 @@ export default function App() {
               <span className="hidden sm:inline">Abroad Postal Portal</span>
             </button>
             <button
-              onClick={() => setActiveTab('admin')}
+              onClick={() => handleTabChange('admin')}
               className={`px-2 py-1.5 sm:px-3.5 sm:py-2 text-[11px] sm:text-xs font-semibold rounded-lg transition-all duration-150 whitespace-nowrap shrink-0 flex items-center justify-center gap-1.5 min-h-[36px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B8E55]/60 ${
                 activeTab === 'admin' 
                   ? 'bg-white/20 text-white shadow-sm border border-white/25' 
@@ -1011,14 +1048,36 @@ function AdminConsoleView({ meta, seats, candidates, voters, boothSession }: {
   const [evmSeatIndex, setEvmSeatIndex] = useState<number>(0);
   const [showSimulateDrawer, setShowSimulateDrawer] = useState<boolean>(false);
 
-  // Voter Form State (CRUD & Auto-Generator)
+  // Voter Form State (Add New & Auto-Generator)
   const [voterId, setVoterId] = useState<string>('');
   const [voterName, setVoterName] = useState<string>('');
   const [voterIsPostal, setVoterIsPostal] = useState<boolean>(false);
   const [voterCountry, setVoterCountry] = useState<string>('');
   const [voterContact, setVoterContact] = useState<string>('');
   const [voterPin, setVoterPin] = useState<string>('');
-  const [editingVoterId, setEditingVoterId] = useState<string | null>(null);
+
+  // Registry Multi-Filter State
+  const [voterSearch, setVoterSearch] = useState<string>('');
+  const [channelFilter, setChannelFilter] = useState<'ALL' | 'POSTAL' | 'IN_PERSON'>('ALL');
+  const [countryFilter, setCountryFilter] = useState<string>('ALL');
+  const [statusFilter, setStatusFilter] = useState<'ALL' | 'VOTED' | 'PENDING'>('ALL');
+
+  // Dedicated Edit Voter Modal State
+  const [editingModalVoter, setEditingModalVoter] = useState<Voter | null>(null);
+  const [modalName, setModalName] = useState<string>('');
+  const [modalIsPostal, setModalIsPostal] = useState<boolean>(false);
+  const [modalCountry, setModalCountry] = useState<string>('');
+  const [modalContact, setModalContact] = useState<string>('');
+  const [modalPin, setModalPin] = useState<string>('');
+
+  const openEditModal = (v: Voter) => {
+    setEditingModalVoter(v);
+    setModalName(v.name);
+    setModalIsPostal(Boolean(v.is_postal));
+    setModalCountry(v.voter_country || '');
+    setModalContact(v.voter_contact || '');
+    setModalPin(v.pin);
+  };
 
   // Seat Form State (CRUD)
   const [seatTitle, setSeatTitle] = useState<string>('');
@@ -1087,6 +1146,72 @@ function AdminConsoleView({ meta, seats, candidates, voters, boothSession }: {
   const sortedSeats = Object.values(seats).sort((a, b) => a.order - b.order);
   const pendingInPersonVoters = Object.values(voters).filter(v => !v.is_postal && !v.has_voted);
 
+  // Registry Multi-Facet Filter Calculations
+  const distinctCountries = Array.from(
+    new Set(
+      Object.values(voters)
+        .map(v => v.voter_country?.trim())
+        .filter((c): c is string => Boolean(c))
+    )
+  ).sort((a, b) => a.localeCompare(b));
+
+  const allVotersList = Object.values(voters);
+  const filteredVoters = allVotersList.filter(v => {
+    if (channelFilter === 'POSTAL' && !v.is_postal) return false;
+    if (channelFilter === 'IN_PERSON' && v.is_postal) return false;
+
+    if (countryFilter !== 'ALL') {
+      if (!v.is_postal || (v.voter_country || '').trim().toLowerCase() !== countryFilter.toLowerCase()) {
+        return false;
+      }
+    }
+
+    if (statusFilter === 'VOTED' && !v.has_voted) return false;
+    if (statusFilter === 'PENDING' && v.has_voted) return false;
+
+    if (voterSearch.trim()) {
+      const q = voterSearch.trim().toLowerCase();
+      const matchName = v.name.toLowerCase().includes(q);
+      const matchId = v.id.toLowerCase().includes(q);
+      const matchContact = (v.voter_contact || '').toLowerCase().includes(q);
+      const matchCountry = (v.voter_country || '').toLowerCase().includes(q);
+      if (!matchName && !matchId && !matchContact && !matchCountry) return false;
+    }
+
+    return true;
+  });
+
+  const hasActiveFilters = voterSearch.trim() !== '' || channelFilter !== 'ALL' || countryFilter !== 'ALL' || statusFilter !== 'ALL';
+  const handleClearFilters = () => {
+    setVoterSearch('');
+    setChannelFilter('ALL');
+    setCountryFilter('ALL');
+    setStatusFilter('ALL');
+  };
+
+  const handleUpdateModalVoter = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingModalVoter) return;
+    const trimmedName = modalName.trim();
+    const trimmedPin = modalPin.trim();
+    if (!trimmedName || !trimmedPin) return;
+
+    const trimmedCountry = modalIsPostal ? modalCountry.trim() : '';
+    const trimmedContact = modalIsPostal ? modalContact.trim() : '';
+
+    updateVoterRecord({
+      ...editingModalVoter,
+      name: trimmedName,
+      is_postal: modalIsPostal,
+      pin: trimmedPin,
+      voter_country: trimmedCountry || undefined,
+      voter_contact: trimmedContact || undefined,
+    });
+
+    setToastMsg({ text: `Voter "${trimmedName}" updated.`, tone: 'success' });
+    setEditingModalVoter(null);
+  };
+
   // Auto-generate credentials button handler
   const handleAutoGenerate = () => {
     const creds = generateVoterCredentials(voterIsPostal);
@@ -1096,42 +1221,29 @@ function AdminConsoleView({ meta, seats, candidates, voters, boothSession }: {
 
   const handleSaveVoter = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!voterId || !voterName || !voterPin) return;
+    const trimmedId = voterId.trim();
+    const trimmedName = voterName.trim();
+    const trimmedPin = voterPin.trim();
+    if (!trimmedId || !trimmedName || !trimmedPin) return;
+
+    if (voters[trimmedId]) {
+      setToastMsg({ text: 'Voter ID already exists.', tone: 'error' });
+      return;
+    }
 
     const trimmedCountry = voterIsPostal ? voterCountry.trim() : '';
     const trimmedContact = voterIsPostal ? voterContact.trim() : '';
 
-    if (editingVoterId) {
-      updateVoterRecord({
-        id: voterId,
-        name: voterName,
-        is_postal: voterIsPostal,
-        pin: voterPin,
-        has_voted: voters[editingVoterId]?.has_voted || false,
-        ...(trimmedCountry ? { voter_country: trimmedCountry } : {}),
-        ...(trimmedContact ? { voter_contact: trimmedContact } : {}),
-        channel: voters[editingVoterId]?.channel,
-        voted_at: voters[editingVoterId]?.voted_at,
-        casted_vote: voters[editingVoterId]?.casted_vote,
-      });
-      setEditingVoterId(null);
-      setToastMsg({ text: `Voter "${voterName}" updated.`, tone: 'success' });
-    } else {
-      if (voters[voterId]) {
-        setToastMsg({ text: 'Voter ID already exists.', tone: 'error' });
-        return;
-      }
-      addVoterRecord({
-        id: voterId,
-        name: voterName,
-        is_postal: voterIsPostal,
-        pin: voterPin,
-        has_voted: false,
-        ...(trimmedCountry ? { voter_country: trimmedCountry } : {}),
-        ...(trimmedContact ? { voter_contact: trimmedContact } : {}),
-      });
-      setToastMsg({ text: `Voter "${voterName}" added.`, tone: 'success' });
-    }
+    addVoterRecord({
+      id: trimmedId,
+      name: trimmedName,
+      is_postal: voterIsPostal,
+      pin: trimmedPin,
+      has_voted: false,
+      ...(trimmedCountry ? { voter_country: trimmedCountry } : {}),
+      ...(trimmedContact ? { voter_contact: trimmedContact } : {}),
+    });
+    setToastMsg({ text: `Voter "${trimmedName}" added to registry.`, tone: 'success' });
     setVoterId('');
     setVoterName('');
     setVoterCountry('');
@@ -1425,20 +1537,21 @@ function AdminConsoleView({ meta, seats, candidates, voters, boothSession }: {
       {adminTab === 'registry' && (
         <div className="space-y-6">
           <div className="backdrop-blur-md bg-white/10 rounded-2xl border border-white/20 p-6 shadow-2xl space-y-4">
-            <div className="flex items-center justify-between border-b border-white/10 pb-3">
-              <h3 className="font-bold text-base font-editorial text-white">
-                {editingVoterId ? 'Edit Voter Record' : 'Add Voter Record (Manual or Auto-Generated)'}
-              </h3>
-              {!editingVoterId && (
-                <button
-                  type="button"
-                  onClick={handleAutoGenerate}
-                  className="px-4 py-2 bg-gradient-to-r from-amber-500 to-orange-500 text-white text-xs font-semibold rounded-xl hover:opacity-90 shadow-lg flex items-center gap-1.5"
-                >
-                  <Sparkles className="w-3.5 h-3.5" />
-                  <span>Auto-Generate ID & PIN</span>
-                </button>
-              )}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-white/10 pb-3">
+              <div>
+                <h3 className="font-bold text-base font-editorial text-white">
+                  Add Voter Record
+                </h3>
+                <p className="text-xs text-slate-400">Generate credentials or enter details manually. Existing voters are edited via the popup card in the list below.</p>
+              </div>
+              <button
+                type="button"
+                onClick={handleAutoGenerate}
+                className="px-4 py-2 bg-gradient-to-r from-amber-500 to-orange-500 text-white text-xs font-semibold rounded-xl hover:opacity-90 shadow-lg flex items-center gap-1.5 self-start sm:self-auto shrink-0 active:scale-95 transition-transform"
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>Auto-Generate ID & PIN</span>
+              </button>
             </div>
 
             <form onSubmit={handleSaveVoter} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -1450,8 +1563,7 @@ function AdminConsoleView({ meta, seats, candidates, voters, boothSession }: {
                   onChange={e => setVoterId(e.target.value)}
                   placeholder={voterIsPostal ? 'KYC-206' : 'KYC-106'}
                   required
-                  disabled={!!editingVoterId}
-                  className="w-full px-3.5 py-2.5 bg-black/40 border border-white/20 rounded-xl text-xs text-white font-tabular"
+                  className="w-full px-3.5 py-2.5 bg-black/40 border border-white/20 rounded-xl text-xs text-white font-tabular focus:border-amber-400 focus:outline-none"
                 />
               </div>
               <div>
@@ -1462,7 +1574,7 @@ function AdminConsoleView({ meta, seats, candidates, voters, boothSession }: {
                   onChange={e => setVoterName(e.target.value)}
                   placeholder="Full Name"
                   required
-                  className="w-full px-3.5 py-2.5 bg-black/40 border border-white/20 rounded-xl text-xs text-white"
+                  className="w-full px-3.5 py-2.5 bg-black/40 border border-white/20 rounded-xl text-xs text-white focus:border-amber-400 focus:outline-none"
                 />
               </div>
               <div>
@@ -1477,7 +1589,7 @@ function AdminConsoleView({ meta, seats, candidates, voters, boothSession }: {
                       setVoterContact('');
                     }
                   }}
-                  className="w-full px-3.5 py-2.5 bg-black/40 border border-white/20 rounded-xl text-xs text-white"
+                  className="w-full px-3.5 py-2.5 bg-black/40 border border-white/20 rounded-xl text-xs text-white focus:border-amber-400 focus:outline-none"
                 >
                   <option value="IN_PERSON" className="bg-slate-900">In-Person (EVM)</option>
                   <option value="POSTAL" className="bg-slate-900">Abroad Postal</option>
@@ -1492,11 +1604,11 @@ function AdminConsoleView({ meta, seats, candidates, voters, boothSession }: {
                     onChange={e => setVoterPin(e.target.value)}
                     placeholder="PIN"
                     required
-                    className="w-full px-3.5 py-2.5 bg-black/40 border border-white/20 rounded-xl text-xs text-white font-tabular"
+                    className="w-full px-3.5 py-2.5 bg-black/40 border border-white/20 rounded-xl text-xs text-white font-tabular focus:border-amber-400 focus:outline-none"
                   />
                   {!voterIsPostal && (
-                    <button type="submit" className="px-5 py-2.5 bg-white text-black text-xs font-semibold rounded-xl hover:bg-slate-200 shrink-0 shadow-lg">
-                      {editingVoterId ? 'Update' : 'Add'}
+                    <button type="submit" className="px-5 py-2.5 bg-white text-black text-xs font-semibold rounded-xl hover:bg-slate-200 shrink-0 shadow-lg active:scale-95 transition-transform">
+                      Add
                     </button>
                   )}
                 </div>
@@ -1512,7 +1624,7 @@ function AdminConsoleView({ meta, seats, candidates, voters, boothSession }: {
                       onChange={e => setVoterCountry(e.target.value)}
                       placeholder="e.g. United Kingdom"
                       required
-                      className="w-full px-3.5 py-2.5 bg-black/40 border border-white/20 rounded-xl text-xs text-white"
+                      className="w-full px-3.5 py-2.5 bg-black/40 border border-white/20 rounded-xl text-xs text-white focus:border-amber-400 focus:outline-none"
                     />
                   </div>
                   <div className="sm:col-span-1 lg:col-span-3">
@@ -1524,10 +1636,10 @@ function AdminConsoleView({ meta, seats, candidates, voters, boothSession }: {
                         onChange={e => setVoterContact(e.target.value)}
                         placeholder="+44 7700 900123"
                         required
-                        className="w-full px-3.5 py-2.5 bg-black/40 border border-white/20 rounded-xl text-xs text-white font-tabular"
+                        className="w-full px-3.5 py-2.5 bg-black/40 border border-white/20 rounded-xl text-xs text-white font-tabular focus:border-amber-400 focus:outline-none"
                       />
-                      <button type="submit" className="px-5 py-2.5 bg-white text-black text-xs font-semibold rounded-xl hover:bg-slate-200 shrink-0 shadow-lg">
-                        {editingVoterId ? 'Update' : 'Add'}
+                      <button type="submit" className="px-5 py-2.5 bg-white text-black text-xs font-semibold rounded-xl hover:bg-slate-200 shrink-0 shadow-lg active:scale-95 transition-transform">
+                        Add
                       </button>
                     </div>
                   </div>
@@ -1536,11 +1648,113 @@ function AdminConsoleView({ meta, seats, candidates, voters, boothSession }: {
             </form>
           </div>
 
-          {/* Voters Table */}
+          {/* Voters Table with Multi-Facet Filters */}
           <div className="backdrop-blur-md bg-white/10 rounded-2xl border border-white/20 overflow-hidden shadow-2xl">
-            <div className="p-4 bg-black/30 border-b border-white/10">
-              <h3 className="font-bold text-sm text-white">Registered Voters ({Object.keys(voters).length})</h3>
+            {/* Header & Filter Controls Toolbar */}
+            <div className="p-4 bg-black/30 border-b border-white/10 space-y-3">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <h3 className="font-bold text-sm text-white">Registered Voters</h3>
+                  <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-white/10 text-slate-300">
+                    {filteredVoters.length} of {allVotersList.length}
+                  </span>
+                  {hasActiveFilters && (
+                    <span className="text-[10px] text-amber-300 bg-amber-500/10 border border-amber-500/30 px-2 py-0.5 rounded-full font-semibold">
+                      Filtered
+                    </span>
+                  )}
+                </div>
+
+                {hasActiveFilters && (
+                  <button
+                    type="button"
+                    onClick={handleClearFilters}
+                    className="self-start sm:self-auto text-xs text-amber-300 hover:text-amber-200 underline underline-offset-4 flex items-center gap-1"
+                  >
+                    <X className="w-3 h-3" /> Reset Filters
+                  </button>
+                )}
+              </div>
+
+              {/* Multi-facet filter controls grid: Search, Channel, Country, Status */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 pt-1">
+                {/* 1. Text Search */}
+                <div className="relative">
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={voterSearch}
+                    onChange={e => setVoterSearch(e.target.value)}
+                    placeholder="Search name, ID, contact, country..."
+                    className="w-full pl-9 pr-7 py-2 bg-black/40 border border-white/20 rounded-xl text-xs text-white placeholder-slate-400 focus:border-amber-400 focus:outline-none"
+                  />
+                  {voterSearch && (
+                    <button
+                      type="button"
+                      onClick={() => setVoterSearch('')}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white"
+                      title="Clear search"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  )}
+                </div>
+
+                {/* 2. Channel Filter */}
+                <div>
+                  <select
+                    value={channelFilter}
+                    onChange={e => setChannelFilter(e.target.value as any)}
+                    className="w-full px-3 py-2 bg-black/40 border border-white/20 rounded-xl text-xs text-white focus:border-amber-400 focus:outline-none"
+                  >
+                    <option value="ALL" className="bg-slate-900">All Channels ({allVotersList.length})</option>
+                    <option value="POSTAL" className="bg-slate-900">
+                      Abroad Postal ({allVotersList.filter(v => v.is_postal).length})
+                    </option>
+                    <option value="IN_PERSON" className="bg-slate-900">
+                      In-Person EVM ({allVotersList.filter(v => !v.is_postal).length})
+                    </option>
+                  </select>
+                </div>
+
+                {/* 3. Country Filter */}
+                <div>
+                  <select
+                    value={countryFilter}
+                    onChange={e => setCountryFilter(e.target.value)}
+                    className="w-full px-3 py-2 bg-black/40 border border-white/20 rounded-xl text-xs text-white focus:border-amber-400 focus:outline-none"
+                  >
+                    <option value="ALL" className="bg-slate-900">
+                      All Countries {distinctCountries.length > 0 ? `(${distinctCountries.length})` : ''}
+                    </option>
+                    {distinctCountries.map(c => (
+                      <option key={c} value={c} className="bg-slate-900">
+                        {c} ({allVotersList.filter(v => (v.voter_country || '').trim().toLowerCase() === c.toLowerCase()).length})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {/* 4. Status Filter */}
+                <div>
+                  <select
+                    value={statusFilter}
+                    onChange={e => setStatusFilter(e.target.value as any)}
+                    className="w-full px-3 py-2 bg-black/40 border border-white/20 rounded-xl text-xs text-white focus:border-amber-400 focus:outline-none"
+                  >
+                    <option value="ALL" className="bg-slate-900">All Status ({allVotersList.length})</option>
+                    <option value="VOTED" className="bg-slate-900">
+                      Voted ({allVotersList.filter(v => v.has_voted).length})
+                    </option>
+                    <option value="PENDING" className="bg-slate-900">
+                      Pending ({allVotersList.filter(v => !v.has_voted).length})
+                    </option>
+                  </select>
+                </div>
+              </div>
             </div>
+
+            {/* Table */}
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
                 <thead className="bg-black/20 text-slate-400 uppercase font-semibold border-b border-white/15">
@@ -1551,103 +1765,150 @@ function AdminConsoleView({ meta, seats, candidates, voters, boothSession }: {
                     <th className="p-3.5">Country &amp; Contact</th>
                     <th className="p-3.5">PIN</th>
                     <th className="p-3.5">Status</th>
-                    <th className="p-3.5 text-right">CRUD Actions</th>
+                    <th className="p-3.5 text-right">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-white/10">
-                  {Object.values(voters).map(v => {
-                    const inviteUrl = v.is_postal ? buildWhatsAppInviteUrl(v) : null;
-                    return (
-                    <tr key={v.id} className="hover:bg-white/5">
-                      <td className="p-3.5 font-tabular font-bold text-white whitespace-nowrap">{v.id}</td>
-                      <td className="p-3.5 font-semibold text-white">{v.name}</td>
-                      <td className="p-3.5 whitespace-nowrap">
-                        <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${v.is_postal ? 'bg-amber-500/20 text-amber-300' : 'bg-emerald-500/20 text-emerald-300'}`}>
-                          {v.is_postal ? 'Postal' : 'EVM'}
-                        </span>
-                      </td>
-                      <td className="p-3.5 text-slate-300">
-                        {v.is_postal ? (
-                          <div className="space-y-0.5">
-                            <p className="text-white font-medium">{v.voter_country || '—'}</p>
-                            <p className="text-[11px] font-tabular text-slate-400">{v.voter_contact || 'No contact'}</p>
-                          </div>
-                        ) : (
-                          <span className="text-slate-500">—</span>
+                  {filteredVoters.length === 0 ? (
+                    <tr>
+                      <td colSpan={7} className="p-8 text-center text-slate-400">
+                        <Filter className="w-6 h-6 mx-auto mb-2 text-slate-500 opacity-60" />
+                        <p className="text-xs font-medium text-slate-300">No voters found matching current filters.</p>
+                        {hasActiveFilters && (
+                          <button
+                            type="button"
+                            onClick={handleClearFilters}
+                            className="mt-3 px-3 py-1.5 bg-white/10 hover:bg-white/20 text-white text-xs rounded-lg transition-colors inline-flex items-center gap-1.5"
+                          >
+                            <X className="w-3 h-3" /> Clear All Filters
+                          </button>
                         )}
-                      </td>
-                      <td className="p-3.5 font-tabular text-slate-300 whitespace-nowrap">{v.pin}</td>
-                      <td className="p-3.5 whitespace-nowrap">
-                        {v.has_voted ? <span className="text-emerald-400 font-semibold">Voted</span> : <span className="text-slate-400">Pending</span>}
-                      </td>
-                      <td className="p-3.5 text-right whitespace-nowrap space-x-2">
-                        {v.is_postal && (
-                          inviteUrl ? (
-                            <a
-                              href={inviteUrl}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="inline-flex items-center gap-1 px-2.5 py-1 bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 rounded text-[10px] font-semibold hover:bg-emerald-500/30 active:scale-95 transition-transform duration-150"
-                            >
-                              <MessageCircle className="w-3 h-3" /> Invite
-                            </a>
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={() => setToastMsg({ text: `Add a valid WhatsApp contact number with country code for ${v.name} first.`, tone: 'error' })}
-                              className="inline-flex items-center gap-1 px-2.5 py-1 bg-white/10 text-slate-400 rounded text-[10px] hover:bg-white/15 active:scale-95 transition-transform duration-150"
-                            >
-                              <MessageCircle className="w-3 h-3" /> Invite
-                            </button>
-                          )
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setEditingVoterId(v.id);
-                            setVoterId(v.id);
-                            setVoterName(v.name);
-                            setVoterIsPostal(Boolean(v.is_postal));
-                            setVoterCountry(v.voter_country || '');
-                            setVoterContact(v.voter_contact || '');
-                            setVoterPin(v.pin);
-                          }}
-                          className="px-2.5 py-1 bg-white/20 text-white rounded text-[10px] hover:bg-white/30 active:scale-95 transition-transform duration-150"
-                        >
-                          <Edit2 className="w-3 h-3 inline" /> Edit
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setPendingConfirm({
-                              title: `Delete Voter "${v.name}"?`,
-                              description: v.has_voted
-                                ? `Removes voter ${v.id} and decrements all candidate votes recorded in their casted ballot (${v.casted_vote || 'tracked ballot'}).`
-                                : `Permanently removes voter ${v.id} from the voter registry.`,
-                              confirmLabel: 'Delete Voter',
-                              tone: 'danger',
-                              onConfirm: () => {
-                                deleteVoterRecord(v.id);
-                                if (editingVoterId === v.id) {
-                                  setEditingVoterId(null);
-                                  setVoterId('');
-                                  setVoterName('');
-                                  setVoterCountry('');
-                                  setVoterContact('');
-                                  setVoterPin('');
-                                }
-                                setToastMsg({ text: `Voter "${v.name}" deleted.`, tone: 'success' });
-                              },
-                            });
-                          }}
-                          className="px-2.5 py-1 bg-rose-500/20 text-rose-300 rounded text-[10px] hover:bg-rose-500/30 active:scale-95 transition-transform duration-150"
-                        >
-                          <Trash2 className="w-3 h-3 inline" /> Delete
-                        </button>
                       </td>
                     </tr>
-                    );
-                  })}
+                  ) : (
+                    filteredVoters.map(v => {
+                      const inviteUrl = v.is_postal ? buildWhatsAppInviteUrl(v) : null;
+                      return (
+                        <tr key={v.id} className="hover:bg-white/5 transition-colors">
+                          <td className="p-3.5 font-tabular font-bold text-white whitespace-nowrap">{v.id}</td>
+                          <td className="p-3.5 font-semibold text-white">{v.name}</td>
+                          <td className="p-3.5 whitespace-nowrap">
+                            <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${v.is_postal ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30' : 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'}`}>
+                              {v.is_postal ? 'Abroad Postal' : 'In-Person EVM'}
+                            </span>
+                          </td>
+                          <td className="p-3.5 text-slate-300">
+                            {v.is_postal ? (
+                              <div className="space-y-0.5">
+                                <p className="text-white font-medium flex items-center gap-1">
+                                  <MapPin className="w-3 h-3 text-amber-400 shrink-0" />
+                                  <span>{v.voter_country || '—'}</span>
+                                </p>
+                                <p className="text-[11px] font-tabular text-slate-400 flex items-center gap-1">
+                                  <Phone className="w-3 h-3 text-slate-500 shrink-0" />
+                                  <span>{v.voter_contact || 'No contact'}</span>
+                                </p>
+                              </div>
+                            ) : (
+                              <span className="text-slate-500">—</span>
+                            )}
+                          </td>
+                          <td className="p-3.5 font-tabular text-slate-300 whitespace-nowrap">{v.pin}</td>
+                          <td className="p-3.5 whitespace-nowrap">
+                            {v.has_voted ? (
+                              <span className="text-emerald-400 font-semibold inline-flex items-center gap-1">
+                                <CheckCircle2 className="w-3 h-3" /> Voted
+                              </span>
+                            ) : (
+                              <span className="text-slate-400">Pending</span>
+                            )}
+                          </td>
+                          <td className="p-3.5 text-right whitespace-nowrap space-x-1.5">
+                            {v.is_postal && (
+                              inviteUrl ? (
+                                <a
+                                  href={inviteUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 rounded text-[10px] font-semibold hover:bg-emerald-500/30 active:scale-95 transition-transform duration-150"
+                                  title="Send WhatsApp invite with ID, PIN, and direct postal ballot portal link"
+                                >
+                                  <MessageCircle className="w-3 h-3" /> Invite
+                                </a>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => setToastMsg({ text: `Add a valid WhatsApp contact number with country code for ${v.name} first.`, tone: 'error' })}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 bg-white/10 text-slate-400 rounded text-[10px] hover:bg-white/15 active:scale-95 transition-transform duration-150"
+                                >
+                                  <MessageCircle className="w-3 h-3" /> Invite
+                                </button>
+                              )
+                            )}
+
+                            {/* Revoke Vote Button: eliminates votes of individual voter so they can vote again */}
+                            {v.has_voted && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setPendingConfirm({
+                                    title: `Revoke Vote for "${v.name}" (${v.id})?`,
+                                    description: `This will eliminate this voter's recorded vote (${v.casted_vote || 'tracked ballot'}) from live and published tallies and total ballot counts, resetting their status back to Pending so they can cast their ballot again. Voter account details and credentials will remain safe.`,
+                                    confirmLabel: 'Revoke Vote',
+                                    tone: 'warning',
+                                    onConfirm: () => {
+                                      const res = revokeVoterVote(v.id);
+                                      if (res.success) {
+                                        setToastMsg({ text: `Vote revoked for "${v.name}". Voter can now vote again.`, tone: 'success' });
+                                      } else {
+                                        setToastMsg({ text: res.error || 'Failed to revoke vote.', tone: 'error' });
+                                      }
+                                    },
+                                  });
+                                }}
+                                className="px-2.5 py-1 bg-amber-500/20 text-amber-300 border border-amber-500/30 rounded text-[10px] font-semibold hover:bg-amber-500/30 active:scale-95 transition-transform duration-150 inline-flex items-center gap-1"
+                                title="Eliminate cast votes and allow this voter to vote again"
+                              >
+                                <RotateCcw className="w-3 h-3" /> Revoke Vote
+                              </button>
+                            )}
+
+                            {/* Edit Voter Button: opens dedicated popup card modal */}
+                            <button
+                              type="button"
+                              onClick={() => openEditModal(v)}
+                              className="px-2.5 py-1 bg-white/20 text-white rounded text-[10px] hover:bg-white/30 active:scale-95 transition-transform duration-150 inline-flex items-center gap-1"
+                              title="Edit voter details in separate popup card"
+                            >
+                              <Edit2 className="w-3 h-3" /> Edit
+                            </button>
+
+                            {/* Delete Voter Button */}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setPendingConfirm({
+                                  title: `Delete Voter "${v.name}"?`,
+                                  description: v.has_voted
+                                    ? `Permanently removes voter ${v.id} and decrements all candidate votes recorded in their casted ballot (${v.casted_vote || 'tracked ballot'}).`
+                                    : `Permanently removes voter ${v.id} from the voter registry.`,
+                                  confirmLabel: 'Delete Voter',
+                                  tone: 'danger',
+                                  onConfirm: () => {
+                                    deleteVoterRecord(v.id);
+                                    setToastMsg({ text: `Voter "${v.name}" deleted.`, tone: 'success' });
+                                  },
+                                });
+                              }}
+                              className="px-2.5 py-1 bg-rose-500/20 text-rose-300 rounded text-[10px] hover:bg-rose-500/30 active:scale-95 transition-transform duration-150 inline-flex items-center gap-1"
+                            >
+                              <Trash2 className="w-3 h-3" /> Delete
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
                 </tbody>
               </table>
             </div>
@@ -2034,6 +2295,176 @@ function AdminConsoleView({ meta, seats, candidates, voters, boothSession }: {
           >
             <X className="w-3.5 h-3.5" />
           </button>
+        </div>
+      )}
+
+      {/* Dedicated Separate Popup Card: Edit Voter Details Modal */}
+      {editingModalVoter && (
+        <div
+          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4"
+          onClick={() => setEditingModalVoter(null)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="edit-voter-title"
+            onClick={e => e.stopPropagation()}
+            className="w-full max-w-lg backdrop-blur-xl bg-[#141821]/95 border border-white/20 rounded-3xl p-6 shadow-2xl text-white space-y-5"
+          >
+            <div className="flex items-center justify-between border-b border-white/10 pb-4">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-amber-500/20 text-amber-300 border border-amber-500/30 flex items-center justify-center">
+                  <Edit2 className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 id="edit-voter-title" className="text-base font-bold font-editorial text-white">Edit Voter Details</h3>
+                  <p className="text-xs text-slate-400">Modify member information, voting channel, or credentials</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditingModalVoter(null)}
+                aria-label="Close edit dialog"
+                className="text-slate-400 hover:text-white p-1 rounded-lg transition-colors"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleUpdateModalVoter} className="space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                <div>
+                  <label className="block text-[10px] font-semibold text-slate-400 uppercase mb-1">Voting ID</label>
+                  <input
+                    type="text"
+                    value={editingModalVoter.id}
+                    disabled
+                    className="w-full px-3.5 py-2.5 bg-white/5 border border-white/10 rounded-xl text-xs text-slate-400 font-tabular cursor-not-allowed select-none"
+                  />
+                  <span className="text-[10px] text-slate-500 mt-1 block">Primary key (cannot be modified)</span>
+                </div>
+
+                <div>
+                  <label className="block text-[10px] font-semibold text-slate-400 uppercase mb-1">Secret PIN</label>
+                  <input
+                    type="text"
+                    value={modalPin}
+                    onChange={e => setModalPin(e.target.value)}
+                    placeholder="PIN"
+                    required
+                    className="w-full px-3.5 py-2.5 bg-black/40 border border-white/20 rounded-xl text-xs text-white font-tabular focus:border-amber-400 focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[10px] font-semibold text-slate-400 uppercase mb-1">Member Full Name</label>
+                <input
+                  type="text"
+                  value={modalName}
+                  onChange={e => setModalName(e.target.value)}
+                  placeholder="Full Name"
+                  required
+                  className="w-full px-3.5 py-2.5 bg-black/40 border border-white/20 rounded-xl text-xs text-white focus:border-amber-400 focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[10px] font-semibold text-slate-400 uppercase mb-1">Voting Channel</label>
+                <select
+                  value={modalIsPostal ? 'POSTAL' : 'IN_PERSON'}
+                  onChange={e => {
+                    const isPostal = e.target.value === 'POSTAL';
+                    setModalIsPostal(isPostal);
+                    if (!isPostal) {
+                      setModalCountry('');
+                      setModalContact('');
+                    }
+                  }}
+                  className="w-full px-3.5 py-2.5 bg-black/40 border border-white/20 rounded-xl text-xs text-white focus:border-amber-400 focus:outline-none"
+                >
+                  <option value="POSTAL" className="bg-slate-900">Abroad Postal</option>
+                  <option value="IN_PERSON" className="bg-slate-900">In-Person (EVM)</option>
+                </select>
+              </div>
+
+              {modalIsPostal && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 p-3.5 rounded-2xl bg-white/5 border border-white/10">
+                  <div>
+                    <label className="block text-[10px] font-semibold text-slate-400 uppercase mb-1">Voter Country</label>
+                    <input
+                      type="text"
+                      value={modalCountry}
+                      onChange={e => setModalCountry(e.target.value)}
+                      placeholder="e.g. United Kingdom"
+                      required={modalIsPostal}
+                      className="w-full px-3.5 py-2.5 bg-black/40 border border-white/20 rounded-xl text-xs text-white focus:border-amber-400 focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-semibold text-slate-400 uppercase mb-1">WhatsApp Contact</label>
+                    <input
+                      type="tel"
+                      value={modalContact}
+                      onChange={e => setModalContact(e.target.value)}
+                      placeholder="+44 7700 900123"
+                      required={modalIsPostal}
+                      className="w-full px-3.5 py-2.5 bg-black/40 border border-white/20 rounded-xl text-xs text-white font-tabular focus:border-amber-400 focus:outline-none"
+                    />
+                  </div>
+                </div>
+              )}
+
+              {editingModalVoter.has_voted && (
+                <div className="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/25 flex items-center justify-between gap-3 text-xs">
+                  <div className="space-y-0.5">
+                    <p className="font-semibold text-amber-200">Ballot Already Cast</p>
+                    <p className="text-[11px] text-amber-300/80">To eliminate cast votes and allow this voter to vote again, use Revoke Vote.</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const v = editingModalVoter;
+                      setEditingModalVoter(null);
+                      setPendingConfirm({
+                        title: `Revoke Vote for "${v.name}" (${v.id})?`,
+                        description: `This will eliminate this voter's recorded vote (${v.casted_vote || 'tracked ballot'}) from live and published tallies and total ballot counts, resetting their status back to Pending so they can cast their ballot again.`,
+                        confirmLabel: 'Revoke Vote',
+                        tone: 'warning',
+                        onConfirm: () => {
+                          const res = revokeVoterVote(v.id);
+                          if (res.success) {
+                            setToastMsg({ text: `Vote revoked for "${v.name}". Voter can now vote again.`, tone: 'success' });
+                          } else {
+                            setToastMsg({ text: res.error || 'Failed to revoke vote.', tone: 'error' });
+                          }
+                        },
+                      });
+                    }}
+                    className="shrink-0 px-3 py-1.5 bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/40 rounded-xl text-xs font-semibold inline-flex items-center gap-1 active:scale-95 transition-transform"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" /> Revoke Vote
+                  </button>
+                </div>
+              )}
+
+              <div className="flex items-center justify-end gap-3 pt-3 border-t border-white/10">
+                <button
+                  type="button"
+                  onClick={() => setEditingModalVoter(null)}
+                  className="px-4 py-2.5 rounded-xl border border-white/20 bg-white/5 hover:bg-white/10 text-xs font-semibold text-slate-200 active:scale-95 transition-transform"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 text-white text-xs font-semibold hover:opacity-90 shadow-lg active:scale-95 transition-transform"
+                >
+                  Save Changes
+                </button>
+              </div>
+            </form>
+          </div>
         </div>
       )}
 
