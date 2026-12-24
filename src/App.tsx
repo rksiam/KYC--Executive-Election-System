@@ -1,0 +1,1592 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+import React, { useState, useEffect } from 'react';
+import { 
+  Shield, Users, Vote, Settings, Lock, CheckCircle2, AlertCircle, 
+  RefreshCw, Award, Globe, Building2, Check, Download, ExternalLink, 
+  ChevronRight, ArrowLeft, ArrowRight, Printer, Key, Database, X, Plus, Terminal, Edit2, Trash2, Sparkles, User
+} from 'lucide-react';
+import StarryBackground from './components/StarryBackground';
+import { 
+  getElectionMeta, getSeats, getCandidates, getVoters, getLiveTallies, 
+  getPublishedTallies, getBoothSession, saveBoothSession, castPostalBallot, 
+  authorizeBooth, castBoothVote, toggleElectionStatus, forcePublish,
+  addVoterRecord, updateVoterRecord, deleteVoterRecord, generateVoterCredentials,
+  addSeat, updateSeat, deleteSeat, addCandidate, updateCandidate, deleteCandidate,
+  getFirebaseConfig, saveFirebaseConfig, syncLocalDataToRTDB,
+  getConnectionStatus, addConnectionListener, resetElectionSystem,
+  Seat, Candidate, Voter, ElectionMeta, BoothSession
+} from './services/firebase';
+
+function normalizeDriveImageUrl(url?: string): string | undefined {
+  if (!url) return undefined;
+  const trimmed = url.trim();
+  if (!trimmed) return undefined;
+
+  // Match Google Drive share links: /file/d/<ID>/..., ?id=<ID>, /d/<ID>
+  const fileIdMatch =
+    trimmed.match(/drive\.google\.com\/file\/d\/([a-zA-Z0-9_-]+)/) ||
+    trimmed.match(/drive\.google\.com\/open\?id=([a-zA-Z0-9_-]+)/) ||
+    trimmed.match(/drive\.google\.com\/uc\?(?:[^&]*&)*id=([a-zA-Z0-9_-]+)/);
+
+  if (fileIdMatch && fileIdMatch[1]) {
+    return `https://drive.google.com/thumbnail?id=${fileIdMatch[1]}&sz=w400`;
+  }
+  return trimmed;
+}
+
+function CandidateAvatar({ url, name, size = 'lg' }: { url?: string; name: string; size?: 'sm' | 'lg' }) {
+  const [imgError, setImgError] = useState(false);
+  const resolvedUrl = normalizeDriveImageUrl(url);
+
+  useEffect(() => {
+    setImgError(false);
+  }, [url]);
+
+  const sizeClasses = size === 'sm' ? 'w-11 h-11 ring-2' : 'w-20 h-20 sm:w-24 sm:h-24 ring-4';
+  const iconClasses = size === 'sm' ? 'w-5 h-5' : 'w-10 h-10 sm:w-12 sm:h-12';
+
+  if (resolvedUrl && !imgError) {
+    return (
+      <div className={`${sizeClasses} rounded-full ring-white/15 border border-white/25 overflow-hidden bg-slate-900 shrink-0 shadow-lg flex items-center justify-center`}>
+        <img
+          src={resolvedUrl}
+          alt={name}
+          referrerPolicy="no-referrer"
+          onError={() => setImgError(true)}
+          className="w-full h-full object-cover"
+        />
+      </div>
+    );
+  }
+
+  return (
+    <div className={`${sizeClasses} rounded-full ring-white/15 border border-white/25 bg-slate-800/90 flex items-center justify-center shrink-0 shadow-lg text-slate-400`}>
+      <User className={iconClasses} />
+    </div>
+  );
+}
+
+function SectionSeatBallot({
+  sortedSeats,
+  candidates,
+  selections,
+  onSelect,
+  currentSeatIndex,
+  onChangeSeatIndex,
+  onFinish,
+  finishLabel,
+}: {
+  sortedSeats: Seat[];
+  candidates: Record<string, Candidate>;
+  selections: Record<string, string>;
+  onSelect: (seatId: string, candId: string) => void;
+  currentSeatIndex: number;
+  onChangeSeatIndex: (idx: number) => void;
+  onFinish: () => void;
+  finishLabel: string;
+}) {
+  if (sortedSeats.length === 0) {
+    return (
+      <div className="backdrop-blur-xl bg-white/[0.08] rounded-3xl border border-white/20 p-8 text-center text-sm text-slate-300">
+        No seats configured for voting.
+      </div>
+    );
+  }
+
+  const safeIndex = Math.min(Math.max(currentSeatIndex, 0), sortedSeats.length - 1);
+  const currentSeat = sortedSeats[safeIndex];
+  const seatCandidates = Object.values(candidates)
+    .filter(c => c.seat_id === currentSeat.id)
+    .sort((a, b) => a.button_no - b.button_no);
+  const selectedCandId = selections[currentSeat.id];
+  const isLastSeat = safeIndex === sortedSeats.length - 1;
+
+  // 2 candidates -> 2 cols; 3-4 candidates -> 2x2 grid; 5+ candidates -> 3x3 grid
+  const gridColsClass =
+    seatCandidates.length <= 4
+      ? 'grid-cols-1 sm:grid-cols-2 max-w-2xl mx-auto'
+      : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3';
+
+  return (
+    <div className="space-y-6">
+      {/* Primary Seat Card */}
+      <div className="backdrop-blur-xl bg-white/[0.08] rounded-3xl border border-white/20 p-6 sm:p-8 shadow-2xl space-y-6">
+        {/* Seat Name Centered in the Middle */}
+        <div className="text-center space-y-1.5 pb-4 border-b border-white/10">
+          <p className="text-xs font-tabular text-slate-400">
+            Seat {safeIndex + 1} of {sortedSeats.length}
+          </p>
+          <h3 className="text-2xl sm:text-3xl font-bold font-editorial text-white tracking-tight">
+            {currentSeat.title}
+          </h3>
+        </div>
+
+        {/* Adaptive Candidate Grid (2 / 2x2 / 3x3) */}
+        {seatCandidates.length === 0 ? (
+          <p className="text-xs text-slate-400 text-center py-8">No candidates registered for this seat.</p>
+        ) : (
+          <div className={`grid ${gridColsClass} gap-5 sm:gap-6`}>
+            {seatCandidates.map(cand => {
+              const isSelected = selectedCandId === cand.id;
+              return (
+                <button
+                  type="button"
+                  key={cand.id}
+                  onClick={() => onSelect(currentSeat.id, cand.id)}
+                  className={`group relative p-6 sm:p-7 rounded-3xl border text-center transition-all duration-200 flex flex-col items-center justify-center gap-4 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F2C14E] active:scale-95 overflow-hidden ${
+                    isSelected
+                      ? 'border-[#C8372D] ring-2 ring-[#C8372D]/60 bg-[#C8372D]/20 shadow-[0_20px_50px_rgba(200,55,45,0.3)]'
+                      : 'border-white/20 backdrop-blur-xl bg-white/[0.07] hover:bg-white/[0.12] hover:border-white/40 shadow-[0_15px_35px_rgba(0,0,0,0.5)]'
+                  }`}
+                >
+                  {/* Glowing ambient background blob */}
+                  <div className="absolute -top-12 -left-12 w-32 h-32 bg-amber-500/10 rounded-full blur-2xl pointer-events-none group-hover:bg-amber-500/25 transition-all" />
+                  <div className="absolute -bottom-12 -right-12 w-32 h-32 bg-rose-500/10 rounded-full blur-2xl pointer-events-none group-hover:bg-rose-500/25 transition-all" />
+
+                  {/* Top-Left Ballot Number Badge */}
+                  <div className="absolute top-3.5 left-3.5 z-10 px-3 py-1 rounded-xl bg-black/60 backdrop-blur-md border border-white/20 text-xs font-tabular font-bold text-[#F2C14E] shadow-md">
+                    Ballot #{cand.button_no}
+                  </div>
+
+                  {/* Top-Right Selection Checkmark */}
+                  {isSelected && (
+                    <div className="absolute top-3.5 right-3.5 z-10 w-7 h-7 rounded-full bg-[#C8372D] text-white flex items-center justify-center shadow-lg animate-pulse">
+                      <Check className="w-4 h-4" />
+                    </div>
+                  )}
+
+                  <div className="relative z-15 mt-2">
+                    <CandidateAvatar url={cand.profile_image_url} name={cand.name} size="lg" />
+                  </div>
+
+                  <div className="space-y-1.5 w-full relative z-15">
+                    <h4 className="font-bold text-lg text-white leading-snug tracking-tight">{cand.name}</h4>
+                    {cand.manifesto && (
+                      <p className="text-xs text-slate-300 leading-relaxed line-clamp-2 px-1">
+                        {cand.manifesto}
+                      </p>
+                    )}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      {/* Section-by-Section Previous / Next Controls */}
+      <div className="flex items-center justify-between gap-3 backdrop-blur-md bg-white/10 rounded-2xl border border-white/20 p-4 sm:p-5 shadow-2xl">
+        <button
+          type="button"
+          onClick={() => onChangeSeatIndex(Math.max(0, safeIndex - 1))}
+          disabled={safeIndex === 0}
+          className="px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold border border-white/20 text-white hover:bg-white/10 disabled:opacity-40 disabled:cursor-not-allowed transition-all flex items-center gap-2 min-h-[42px]"
+        >
+          <ArrowLeft className="w-4 h-4" />
+          <span>Previous</span>
+        </button>
+
+        <div className="text-center hidden sm:block">
+          <p className="text-[11px] font-tabular text-slate-400">
+            {Object.keys(selections).length} / {sortedSeats.length} Seats Selected
+          </p>
+        </div>
+
+        <button
+          type="button"
+          disabled={!selectedCandId}
+          onClick={() => {
+            if (isLastSeat) {
+              onFinish();
+            } else {
+              onChangeSeatIndex(safeIndex + 1);
+            }
+          }}
+          className={`px-5 py-2.5 rounded-xl text-xs sm:text-sm font-semibold transition-all flex items-center gap-2 min-h-[42px] ${
+            selectedCandId
+              ? isLastSeat
+                ? 'bg-emerald-600 text-white hover:bg-emerald-700 cursor-pointer shadow-lg'
+                : 'bg-white text-black hover:bg-slate-200 cursor-pointer shadow-lg'
+              : 'bg-white/10 text-slate-500 cursor-not-allowed border border-white/10'
+          }`}
+        >
+          <span>{isLastSeat ? finishLabel : 'Next'}</span>
+          {isLastSeat ? <Check className="w-4 h-4" /> : <ArrowRight className="w-4 h-4" />}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+export default function App() {
+  const [activeTab, setActiveTab] = useState<'results' | 'postal' | 'admin'>('results');
+  const [meta, setMeta] = useState<ElectionMeta>(getElectionMeta());
+  const [seats, setSeats] = useState<Record<string, Seat>>(getSeats());
+  const [candidates, setCandidates] = useState<Record<string, Candidate>>(getCandidates());
+  const [voters, setVoters] = useState<Record<string, Voter>>(getVoters());
+  const [liveTallies, setLiveTallies] = useState<Record<string, number>>(getLiveTallies());
+  const [publishedTallies, setPublishedTallies] = useState<Record<string, number>>(getPublishedTallies());
+  const [boothSession, setBoothSessionState] = useState<BoothSession>(getBoothSession());
+
+  const [showConfigModal, setShowConfigModal] = useState<boolean>(false);
+  const [firebaseConfigInput, setFirebaseConfigInput] = useState(getFirebaseConfig());
+
+  useEffect(() => {
+    const handleStorageUpdate = () => {
+      setMeta(getElectionMeta());
+      setSeats(getSeats());
+      setCandidates(getCandidates());
+      setVoters(getVoters());
+      setLiveTallies(getLiveTallies());
+      setPublishedTallies(getPublishedTallies());
+      setBoothSessionState(getBoothSession());
+    };
+
+    window.addEventListener('storage_updated', handleStorageUpdate);
+    window.addEventListener('storage', handleStorageUpdate);
+    return () => {
+      window.removeEventListener('storage_updated', handleStorageUpdate);
+      window.removeEventListener('storage', handleStorageUpdate);
+    };
+  }, []);
+
+  return (
+    <div className="min-h-screen bg-[#0B0F17] text-white flex flex-col relative overflow-x-clip selection:bg-[#C8372D] selection:text-white">
+      {/* Starry Sparkling Particle Background */}
+      <StarryBackground />
+
+      {/* Persistent Translucent Glassmorphic Navbar */}
+      <header className="sticky top-0 z-50 w-full backdrop-blur-xl bg-[#0B0F17]/60 supports-[backdrop-filter]:bg-[#0B0F17]/45 border-b border-white/15 shadow-[0_8px_32px_rgba(0,0,0,0.45)] transition-colors duration-200">
+        {/* 5-Color Accent Bar */}
+        <div className="h-[3px] w-full flex">
+          <div className="bg-[#C8372D] flex-1" title="Club Crimson" />
+          <div className="bg-[#3B8E55] flex-1" title="Club Emerald" />
+          <div className="bg-[#F2C14E] flex-1" title="Amber Gold" />
+          <div className="bg-[#E87A3E] flex-1" title="Warm Tangerine" />
+          <div className="bg-[#94A3B8] flex-1" title="Cool Pewter" />
+        </div>
+
+        <div className="max-w-7xl mx-auto px-3 py-2 sm:px-6 sm:py-3 flex flex-col md:flex-row md:items-center md:justify-between gap-2 md:gap-6">
+          
+          {/* Logo & Title */}
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+            <div className="w-9 h-9 sm:w-11 sm:h-11 rounded-lg sm:rounded-xl bg-white/10 border border-white/20 flex items-center justify-center p-0.5 sm:p-1 overflow-hidden shadow-inner shrink-0">
+              <img 
+                src="/assets/aistudio/KYC_logo_5f1c0457.jpg"
+                onError={(e) => {
+                  const img = e.currentTarget;
+                  if (!img.dataset.fallback) {
+                    img.dataset.fallback = '1';
+                    img.src = '/public/assets/aistudio/KYC_logo_5f1c0457.jpg';
+                  }
+                }}
+                alt="Kalaigobindopur Youth Club Logo" 
+                referrerPolicy="no-referrer"
+                className="w-full h-full object-cover rounded-md sm:rounded-lg"
+              />
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-1.5 text-[9px] sm:text-[10px] font-bold tracking-widest text-[#F2C14E] uppercase truncate">
+                <span className="truncate">Kalaigobindopur Youth Club</span>
+                <span aria-hidden="true" className="text-white/40">·</span>
+                <span className="text-slate-300 font-semibold shrink-0">Est. 2020</span>
+              </div>
+              <h1 className="text-sm sm:text-base md:text-lg font-bold font-editorial text-white tracking-tight truncate leading-tight">
+                Executive Election System
+              </h1>
+            </div>
+          </div>
+
+          {/* Navigation Tabs */}
+          <nav className="w-full md:w-auto grid grid-cols-3 md:flex md:items-center gap-1 bg-white/[0.06] backdrop-blur-md p-1 rounded-xl border border-white/10 shrink-0">
+            <button
+              onClick={() => setActiveTab('results')}
+              className={`px-2 py-1.5 sm:px-3.5 sm:py-2 text-[11px] sm:text-xs font-semibold rounded-lg transition-all duration-150 whitespace-nowrap shrink-0 flex items-center justify-center gap-1.5 min-h-[36px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F2C14E]/60 ${
+                activeTab === 'results' 
+                  ? 'bg-white/20 text-white shadow-sm border border-white/25' 
+                  : 'text-slate-300 hover:text-white hover:bg-white/10 border border-transparent'
+              }`}
+            >
+              <Award className="w-3.5 h-3.5 text-[#F2C14E] shrink-0" />
+              <span>Live Results</span>
+            </button>
+            <button
+              onClick={() => setActiveTab('postal')}
+              className={`px-2 py-1.5 sm:px-3.5 sm:py-2 text-[11px] sm:text-xs font-semibold rounded-lg transition-all duration-150 whitespace-nowrap shrink-0 flex items-center justify-center gap-1.5 min-h-[36px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E87A3E]/60 ${
+                activeTab === 'postal' 
+                  ? 'bg-white/20 text-white shadow-sm border border-white/25' 
+                  : 'text-slate-300 hover:text-white hover:bg-white/10 border border-transparent'
+              }`}
+            >
+              <Globe className="w-3.5 h-3.5 text-[#E87A3E] shrink-0" />
+              <span className="sm:hidden">Postal Portal</span>
+              <span className="hidden sm:inline">Abroad Postal Portal</span>
+            </button>
+            <button
+              onClick={() => setActiveTab('admin')}
+              className={`px-2 py-1.5 sm:px-3.5 sm:py-2 text-[11px] sm:text-xs font-semibold rounded-lg transition-all duration-150 whitespace-nowrap shrink-0 flex items-center justify-center gap-1.5 min-h-[36px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B8E55]/60 ${
+                activeTab === 'admin' 
+                  ? 'bg-white/20 text-white shadow-sm border border-white/25' 
+                  : 'text-slate-300 hover:text-white hover:bg-white/10 border border-transparent'
+              }`}
+            >
+              <Shield className="w-3.5 h-3.5 text-[#3B8E55] shrink-0" />
+              <span className="sm:hidden">Admin</span>
+              <span className="hidden sm:inline">Admin Console</span>
+            </button>
+          </nav>
+
+        </div>
+      </header>
+
+      {/* Main Content Viewport */}
+      <main className="flex-1 max-w-7xl w-full mx-auto px-4 py-5 sm:p-6 md:p-8 relative z-10">
+        {activeTab === 'results' && <PublicResultsView meta={meta} seats={seats} candidates={candidates} publishedTallies={publishedTallies} liveTallies={liveTallies} voters={voters} />}
+        {activeTab === 'postal' && <PostalPortalView meta={meta} seats={seats} candidates={candidates} />}
+        {activeTab === 'admin' && <AdminConsoleView meta={meta} seats={seats} candidates={candidates} voters={voters} boothSession={boothSession} liveTallies={liveTallies} publishedTallies={publishedTallies} />}
+      </main>
+
+      {/* Footer */}
+      <footer className="backdrop-blur-md bg-white/5 border-t border-white/10 py-6 px-6 text-center text-xs text-slate-400 relative z-20">
+        <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-4">
+          <div>
+            <p className="font-semibold text-slate-200">Kalaigobindopur Youth Club Election Commission</p>
+          </div>
+        </div>
+      </footer>
+
+      {showConfigModal && (
+        <FirebaseConfigModal 
+          config={firebaseConfigInput} 
+          onClose={() => setShowConfigModal(false)} 
+          onSave={(cfg) => {
+            saveFirebaseConfig(cfg);
+            setFirebaseConfigInput(cfg);
+            setShowConfigModal(false);
+          }} 
+        />
+      )}
+    </div>
+  );
+}
+
+// ==========================================
+// TAB 1: PUBLIC LIVE RESULTS DASHBOARD
+// ==========================================
+function PublicResultsView({ meta, seats, candidates, publishedTallies, liveTallies, voters }: {
+  meta: ElectionMeta;
+  seats: Record<string, Seat>;
+  candidates: Record<string, Candidate>;
+  publishedTallies: Record<string, number>;
+  liveTallies: Record<string, number>;
+  voters: Record<string, Voter>;
+}) {
+  const votersList = Object.values(voters);
+  const totalRegistered = votersList.length;
+  const totalVoted = votersList.filter(v => v.has_voted).length;
+  const turnoutPct = totalRegistered > 0 ? ((totalVoted / totalRegistered) * 100).toFixed(1) : '0';
+
+  const evmVotesCount = votersList.filter(v => v.has_voted && v.channel === 'EVM').length;
+  const postalVotesCount = votersList.filter(v => v.has_voted && v.channel === 'POSTAL').length;
+
+  const ballotsCast = meta.total_ballots_cast;
+  const remainder = ballotsCast % 3;
+  const nextRevealIn = remainder === 0 ? 3 : 3 - remainder;
+  const progressRatio = remainder === 0 ? 3 : remainder;
+
+  const sortedSeats = Object.values(seats).sort((a, b) => a.order - b.order);
+  const [resultSeatIndex, setResultSeatIndex] = useState<number>(0);
+  const [activeCandidateModal, setActiveCandidateModal] = useState<{ cand: Candidate; votes: number } | null>(null);
+
+  return (
+    <div className="space-y-8">
+      
+      {/* Top Banner */}
+      <div className="backdrop-blur-md bg-white/10 rounded-2xl border border-white/20 p-6 shadow-2xl flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
+        <div>
+          <div className="flex items-center gap-3 mb-2">
+            <span className={`inline-flex items-center px-3 py-1 rounded-full text-xs font-bold border ${
+              meta.status === 'OPEN' ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30' : 'bg-rose-500/20 text-rose-300 border-rose-500/30'
+            }`}>
+              <span className={`w-2 h-2 rounded-full mr-2 ${meta.status === 'OPEN' ? 'bg-emerald-400' : 'bg-rose-400 animate-pulse'}`}></span>
+              ELECTION {meta.status}
+            </span>
+          </div>
+          <h2 className="text-2xl font-bold font-editorial text-white">Live Election Tallies</h2>
+        </div>
+
+        <div className="flex items-center gap-4 bg-black/20 backdrop-blur-md p-4 rounded-xl border border-white/10 shrink-0">
+          <div>
+            <p className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider">Ballots</p>
+            <p className="text-2xl font-bold font-tabular text-white">{ballotsCast}</p>
+          </div>
+          <div className="h-8 w-px bg-white/10" />
+          <div>
+            <p className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider">Turnout</p>
+            <p className="text-2xl font-bold font-tabular text-emerald-400">{turnoutPct}%</p>
+          </div>
+          <div className="h-8 w-px bg-white/10" />
+          <div>
+            <p className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider">Voted</p>
+            <p className="text-2xl font-bold font-tabular text-white">{totalVoted}/{totalRegistered}</p>
+          </div>
+        </div>
+      </div>
+
+      {/* 3-Vote Batch Tracker */}
+      <div className="backdrop-blur-md bg-black/40 text-white rounded-2xl p-6 border border-white/20 shadow-2xl relative overflow-hidden">
+        <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-6 relative z-10">
+          <div className="space-y-1">
+            <div className="flex items-center gap-2">
+              <span className="px-2 py-0.5 rounded text-[9px] font-bold bg-[#F2C14E] text-black">
+                BATCH PROTOCOL
+              </span>
+              <span className="text-xs text-slate-300 font-tabular">Every 3 Ballots</span>
+            </div>
+            <h3 className="text-lg font-bold">3-Vote Batch Reveal Tracker</h3>
+          </div>
+
+          <div className="bg-white/10 backdrop-blur-md p-4 rounded-xl border border-white/20 flex flex-col items-end gap-2 w-full md:w-auto">
+            <div className="flex items-center justify-between w-full gap-6 text-xs">
+              <span className="text-slate-300">Next tally reveal in:</span>
+              <span className="font-bold font-tabular text-[#F2C14E] text-sm">{nextRevealIn} Votes</span>
+            </div>
+            <div className="flex items-center gap-1.5 w-full">
+              {[1, 2, 3].map((seg) => (
+                <div 
+                  key={seg} 
+                  className={`h-2 flex-1 rounded-sm transition-all ${
+                    seg <= progressRatio ? 'bg-[#F2C14E] shadow-[0_0_10px_#F2C14E]' : 'bg-white/10'
+                  }`}
+                />
+              ))}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Turnout Channels */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div className="backdrop-blur-md bg-white/10 p-5 rounded-2xl border border-white/20 flex items-center justify-between shadow-xl">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-emerald-500/20 text-emerald-300 flex items-center justify-center font-bold border border-emerald-500/30">
+              EVM
+            </div>
+            <div>
+              <p className="text-[10px] font-semibold text-slate-400 uppercase">In-Person Booth</p>
+              <p className="text-lg font-bold font-tabular text-white">{evmVotesCount} Ballots</p>
+            </div>
+          </div>
+          <span className="text-xs font-medium px-2.5 py-1 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">Online</span>
+        </div>
+
+        <div className="backdrop-blur-md bg-white/10 p-5 rounded-2xl border border-white/20 flex items-center justify-between shadow-xl">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-amber-500/20 text-amber-300 flex items-center justify-center font-bold border border-amber-500/30">
+              PST
+            </div>
+            <div>
+              <p className="text-[10px] font-semibold text-slate-400 uppercase">Abroad Postal</p>
+              <p className="text-lg font-bold font-tabular text-white">{postalVotesCount} Ballots</p>
+            </div>
+          </div>
+          <span className="text-xs font-medium px-2.5 py-1 rounded bg-amber-500/20 text-amber-300 border border-amber-500/30">Global</span>
+        </div>
+      </div>
+
+      {/* Seat-by-Seat Breakdown (Vertical Podium Chart Race) */}
+      <div className="space-y-6">
+        <div className="flex items-center justify-between border-b border-white/10 pb-3">
+          <h3 className="text-lg font-bold font-editorial text-white">Executive Seat Breakdown (Chart Race)</h3>
+        </div>
+
+        {sortedSeats.length === 0 ? (
+          <div className="backdrop-blur-xl bg-white/[0.07] rounded-3xl border border-white/20 p-8 text-center text-sm text-slate-300">
+            No seats configured.
+          </div>
+        ) : (() => {
+          const safeIdx = Math.min(Math.max(resultSeatIndex, 0), sortedSeats.length - 1);
+          const primarySeat = sortedSeats[safeIdx];
+          const secondarySeat = sortedSeats.length > 1 ? sortedSeats[(safeIdx + 1) % sortedSeats.length] : null;
+
+          const renderSeatCard = (seat: Seat) => {
+            const seatCandidates = Object.values(candidates).filter(c => c.seat_id === seat.id);
+            const seatTotalVotes = seatCandidates.reduce((sum, c) => sum + (publishedTallies[c.id] || 0), 0);
+            
+            let maxVotes = 1;
+            seatCandidates.forEach(c => {
+              const v = publishedTallies[c.id] || 0;
+              if (v > maxVotes) maxVotes = v;
+            });
+
+            const sorted = [...seatCandidates].sort((a, b) => (publishedTallies[b.id] || 0) - (publishedTallies[a.id] || 0));
+            // Podium order: 2nd on left, 1st in middle, 3rd on right, then others
+            let podiumList = sorted;
+            if (sorted.length >= 3) {
+              podiumList = [sorted[1], sorted[0], sorted[2], ...sorted.slice(3)];
+            } else if (sorted.length === 2) {
+              podiumList = [sorted[1], sorted[0]];
+            }
+
+            return (
+              <div key={seat.id} className="backdrop-blur-2xl bg-[#0C101A]/60 rounded-3xl border border-white/25 p-6 sm:p-8 shadow-[0_25px_60px_rgba(0,0,0,0.8)] relative overflow-hidden space-y-6 flex flex-col justify-between">
+                {/* Glowing ambient background blobs matching glassmorphism sample */}
+                <div className="absolute -top-16 -left-16 w-40 h-40 bg-[#C8372D]/25 rounded-full blur-3xl pointer-events-none" />
+                <div className="absolute -bottom-16 -right-16 w-40 h-40 bg-amber-500/20 rounded-full blur-3xl pointer-events-none" />
+
+                <div className="relative z-10">
+                  {/* Centered Seat Name */}
+                  <div className="text-center space-y-1.5 pb-4 border-b border-white/10">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Seat {seat.order}</span>
+                    <h4 className="text-2xl font-bold font-editorial text-white tracking-tight">{seat.title}</h4>
+                    <p className="text-xs font-tabular text-amber-400 font-semibold">{seatTotalVotes} Total Votes</p>
+                  </div>
+
+                  {/* Vertical Bar Chart Race / Podium */}
+                  {seatCandidates.length === 0 ? (
+                    <p className="text-xs text-slate-400 text-center py-8">No candidates registered for this seat.</p>
+                  ) : (
+                    <div className="flex items-end justify-center gap-4 sm:gap-8 h-64 pt-12 pb-4 px-2 overflow-x-auto">
+                      {podiumList.map((cand) => {
+                        const votes = publishedTallies[cand.id] || 0;
+                        const isFirst = cand.id === sorted[0]?.id;
+                        const heightPx = Math.max(45, Math.round((votes / maxVotes) * 140));
+
+                        return (
+                          <div 
+                            key={cand.id} 
+                            onClick={() => setActiveCandidateModal({ cand, votes })}
+                            className="flex flex-col items-center shrink-0 cursor-pointer group"
+                          >
+                            {/* Profile Picture on Top of Bar */}
+                            <div className="mb-3 transition-transform group-hover:scale-110">
+                              <CandidateAvatar url={cand.profile_image_url} name={cand.name} size="sm" />
+                            </div>
+
+                            {/* Vertical Bar */}
+                            <div 
+                              className={`w-12 sm:w-14 rounded-t-2xl transition-all duration-700 flex flex-col items-center justify-start pt-2 relative shadow-2xl ${
+                                isFirst 
+                                  ? 'bg-gradient-to-t from-[#C8372D] via-rose-500 to-amber-400 shadow-[0_0_25px_rgba(200,55,45,0.6)] border-t-2 border-white/60' 
+                                  : 'bg-gradient-to-t from-slate-900 via-slate-800 to-slate-600 border-t border-white/20'
+                              }`}
+                              style={{ height: `${heightPx}px` }}
+                            >
+                              <span className="text-[11px] font-tabular font-bold text-white drop-shadow-md">
+                                {votes}
+                              </span>
+                            </div>
+
+                            {/* Ballot Number at Bottom of Bar */}
+                            <div className="mt-2.5 px-2.5 py-0.5 rounded-xl bg-black/60 backdrop-blur-md border border-white/20 text-xs font-tabular font-bold text-[#F2C14E] shadow-md">
+                              #{cand.button_no}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              </div>
+            );
+          };
+
+          return (
+            <div className="space-y-6">
+              {/* Responsive display: 1 card on mobile, 2 cards side-by-side on desktop */}
+              <div className="block md:hidden">
+                {renderSeatCard(primarySeat)}
+              </div>
+              <div className="hidden md:grid md:grid-cols-2 gap-6">
+                {renderSeatCard(primarySeat)}
+                {secondarySeat && renderSeatCard(secondarySeat)}
+              </div>
+
+              {/* Seat Navigation Pills at Bottom */}
+              <div className="backdrop-blur-2xl bg-[#0C101A]/60 rounded-3xl border border-white/25 p-4 sm:p-5 shadow-[0_25px_60px_rgba(0,0,0,0.8)] relative overflow-hidden flex flex-col sm:flex-row items-center justify-between gap-4">
+                <div className="absolute -top-12 -right-12 w-32 h-32 bg-amber-500/15 rounded-full blur-2xl pointer-events-none" />
+                <button
+                  type="button"
+                  onClick={() => setResultSeatIndex(Math.max(0, safeIdx - 1))}
+                  disabled={safeIdx === 0}
+                  className="px-4 py-2 rounded-xl text-xs font-semibold border border-white/20 text-white hover:bg-white/10 disabled:opacity-40 disabled:cursor-not-allowed transition-all flex items-center gap-2"
+                >
+                  <ArrowLeft className="w-4 h-4" />
+                  <span>Previous</span>
+                </button>
+
+                <div className="flex flex-wrap items-center justify-center gap-2">
+                  {sortedSeats.map((s, idx) => (
+                    <button
+                      key={s.id}
+                      type="button"
+                      onClick={() => setResultSeatIndex(idx)}
+                      className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
+                        safeIdx === idx
+                          ? 'bg-white text-black shadow-lg border border-white'
+                          : 'bg-black/30 text-slate-300 hover:bg-white/10 border border-white/10'
+                      }`}
+                    >
+                      {s.order}. {s.title}
+                    </button>
+                  ))}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setResultSeatIndex(Math.min(sortedSeats.length - 1, safeIdx + 1))}
+                  disabled={safeIdx === sortedSeats.length - 1}
+                  className="px-4 py-2 rounded-xl text-xs font-semibold border border-white/20 text-white hover:bg-white/10 disabled:opacity-40 disabled:cursor-not-allowed transition-all flex items-center gap-2"
+                >
+                  <span>Next</span>
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+          );
+        })()}
+      </div>
+
+      {/* Candidate Voting Card Modal (matching attached mockup image) */}
+      {activeCandidateModal && (
+        <div className="fixed inset-0 bg-black/80 backdrop-blur-md z-50 flex items-center justify-center p-4">
+          <div className="backdrop-blur-xl bg-[#141821]/95 rounded-3xl border border-white/20 max-w-sm w-full p-6 sm:p-8 shadow-[0_25px_60px_rgba(0,0,0,0.8)] relative text-white space-y-6">
+            <button
+              onClick={() => setActiveCandidateModal(null)}
+              className="absolute top-4 right-4 w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 border border-white/20 flex items-center justify-center text-slate-300 hover:text-white transition-all cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div>
+              <span className="inline-block px-3 py-1 rounded-xl bg-black/60 backdrop-blur-md border border-white/20 text-xs font-tabular font-bold text-[#F2C14E] shadow-md">
+                Ballot #{activeCandidateModal.cand.button_no}
+              </span>
+            </div>
+
+            <div className="flex justify-center pt-2">
+              <CandidateAvatar url={activeCandidateModal.cand.profile_image_url} name={activeCandidateModal.cand.name} size="lg" />
+            </div>
+
+            <div className="text-center space-y-2">
+              <h3 className="text-xl sm:text-2xl font-bold font-editorial text-white tracking-tight">
+                {activeCandidateModal.cand.name}
+              </h3>
+              {activeCandidateModal.cand.manifesto && (
+                <p className="text-xs text-slate-300 leading-relaxed max-w-xs mx-auto">
+                  {activeCandidateModal.cand.manifesto}
+                </p>
+              )}
+              <div className="pt-2">
+                <span className="inline-block px-3 py-1 rounded-xl bg-[#C8372D]/20 border border-[#C8372D]/40 text-xs font-tabular font-bold text-rose-300">
+                  {activeCandidateModal.votes} Total Votes Recorded
+                </span>
+              </div>
+            </div>
+
+            <button
+              onClick={() => setActiveCandidateModal(null)}
+              className="w-full py-3 bg-white text-black text-xs font-semibold rounded-xl hover:bg-slate-200 transition-colors shadow-lg cursor-pointer"
+            >
+              Close Card
+            </button>
+          </div>
+        </div>
+      )}
+
+    </div>
+  );
+}
+
+// ==========================================
+// TAB 2: ABROAD POSTAL BALLOT PORTAL
+// ==========================================
+function PostalPortalView({ meta, seats, candidates }: {
+  meta: ElectionMeta;
+  seats: Record<string, Seat>;
+  candidates: Record<string, Candidate>;
+}) {
+  const [step, setStep] = useState<'login' | 'ballot' | 'review' | 'receipt'>('login');
+  const [voterIdInput, setVoterIdInput] = useState<string>('');
+  const [pinInput, setPinInput] = useState<string>('');
+  const [errorMsg, setErrorMsg] = useState<string>('');
+  const [currentVoter, setCurrentVoter] = useState<Voter | null>(null);
+  const [selections, setSelections] = useState<Record<string, string>>({});
+  const [postalSeatIndex, setPostalSeatIndex] = useState<number>(0);
+  const [confirmationHash, setConfirmationHash] = useState<string>('');
+
+  const sortedSeats = Object.values(seats).sort((a, b) => a.order - b.order);
+
+  const handleLogin = (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg('');
+
+    if (meta.status !== 'OPEN') {
+      setErrorMsg('Election is closed.');
+      return;
+    }
+
+    const voters = getVoters();
+    const voter = voters[voterIdInput.trim()];
+
+    if (!voter) {
+      setErrorMsg('Voting ID not found.');
+      return;
+    }
+    if (voter.mode !== 'ABROAD_POSTAL') {
+      setErrorMsg('Voter is In-Person EVM. Cannot vote via postal portal.');
+      return;
+    }
+    if (voter.has_voted) {
+      setErrorMsg('Voter has already cast ballot.');
+      return;
+    }
+    if (voter.pin !== pinInput.trim()) {
+      setErrorMsg('Incorrect Secret PIN.');
+      return;
+    }
+
+    setCurrentVoter(voter);
+    setPostalSeatIndex(0);
+    setStep('ballot');
+  };
+
+  const allSeatsSelected = sortedSeats.every(seat => selections[seat.id]);
+
+  const handleSubmitBallot = () => {
+    if (!currentVoter) return;
+    const res = castPostalBallot(currentVoter.id, selections);
+    if (!res.success) {
+      setErrorMsg(res.error || 'Failed.');
+      return;
+    }
+    setConfirmationHash(res.confirmationHash || 'KYC-PB-CONFIRMED');
+    setStep('receipt');
+  };
+
+  return (
+    <div className="max-w-3xl mx-auto space-y-8">
+      {step === 'login' && (
+        <div className="backdrop-blur-md bg-white/10 rounded-2xl border border-white/20 p-8 shadow-2xl">
+          <div className="text-center max-w-md mx-auto mb-8">
+            <div className="w-12 h-12 bg-amber-500/20 text-amber-300 rounded-xl flex items-center justify-center mx-auto mb-3 border border-amber-500/30">
+              <Globe className="w-6 h-6" />
+            </div>
+            <h2 className="text-2xl font-bold font-editorial text-white">Abroad Postal Ballot Portal</h2>
+          </div>
+
+          {errorMsg && (
+            <div className="mb-6 p-4 rounded-xl bg-rose-500/20 border border-rose-500/30 text-rose-300 text-xs flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0" />
+              <span>{errorMsg}</span>
+            </div>
+          )}
+
+          <form onSubmit={handleLogin} className="space-y-4 max-w-md mx-auto">
+            <div>
+              <label className="block text-[10px] font-semibold text-slate-400 uppercase mb-1.5">Voting ID</label>
+              <input 
+                type="text" 
+                value={voterIdInput}
+                onChange={e => setVoterIdInput(e.target.value)}
+                placeholder="KYC-201"
+                required
+                className="w-full px-4 py-3 bg-black/40 border border-white/20 rounded-xl text-sm text-white focus:outline-none focus:border-white"
+              />
+            </div>
+
+            <div>
+              <label className="block text-[10px] font-semibold text-slate-400 uppercase mb-1.5">Secret 6-Digit PIN</label>
+              <input 
+                type="password" 
+                maxLength={6}
+                value={pinInput}
+                onChange={e => setPinInput(e.target.value)}
+                placeholder="••••••"
+                required
+                className="w-full px-4 py-3 bg-black/40 border border-white/20 rounded-xl text-sm text-white focus:outline-none focus:border-white font-tabular tracking-widest"
+              />
+            </div>
+
+            <button 
+              type="submit"
+              className="w-full py-3.5 bg-white text-black font-semibold rounded-xl hover:bg-slate-200 transition-colors flex items-center justify-center gap-2 mt-4 shadow-lg text-sm"
+            >
+              <span>Authenticate & Vote</span>
+              <ArrowRight className="w-4 h-4" />
+            </button>
+          </form>
+
+          <div className="mt-8 pt-6 border-t border-white/10 text-center text-xs text-slate-400">
+            <p>Demo Postal Voters: <span className="font-tabular text-white font-bold">KYC-201</span> (PIN: 889900) or <span className="font-tabular text-white font-bold">KYC-203</span> (PIN: 445566)</p>
+          </div>
+        </div>
+      )}
+
+      {step === 'ballot' && currentVoter && (
+        <div className="space-y-6">
+          <div className="backdrop-blur-md bg-white/10 rounded-2xl border border-white/20 p-5 sm:p-6 shadow-2xl flex items-center justify-between">
+            <div>
+              <span className="text-[10px] font-semibold text-slate-400 uppercase">Voter</span>
+              <h3 className="text-lg font-bold text-white">{currentVoter.name} ({currentVoter.id})</h3>
+            </div>
+            <span className="px-3 py-1 bg-amber-500/20 text-amber-300 text-xs font-bold rounded-full border border-amber-500/30">
+              Postal Channel
+            </span>
+          </div>
+
+          <SectionSeatBallot
+            sortedSeats={sortedSeats}
+            candidates={candidates}
+            selections={selections}
+            onSelect={(seatId, candId) => setSelections(prev => ({ ...prev, [seatId]: candId }))}
+            currentSeatIndex={postalSeatIndex}
+            onChangeSeatIndex={setPostalSeatIndex}
+            onFinish={() => setStep('review')}
+            finishLabel="Review Ballot"
+          />
+        </div>
+      )}
+
+      {step === 'review' && currentVoter && (
+        <div className="backdrop-blur-md bg-white/10 rounded-2xl border border-white/20 p-8 shadow-2xl space-y-6">
+          <h3 className="text-xl font-bold font-editorial text-white border-b border-white/10 pb-4">Final Ballot Review</h3>
+
+          <div className="space-y-3">
+            {sortedSeats.map(seat => {
+              const candId = selections[seat.id];
+              const cand = candidates[candId];
+              return (
+                <div key={seat.id} className="flex items-center justify-between p-3.5 rounded-xl bg-black/30 border border-white/10">
+                  <span className="text-xs font-semibold text-slate-400 uppercase">{seat.title}</span>
+                  <span className="text-sm font-bold text-white">{cand?.name} (#{cand?.button_no})</span>
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="flex justify-end gap-3 pt-4 border-t border-white/10">
+            <button onClick={() => setStep('ballot')} className="px-5 py-2.5 border border-white/20 text-xs font-semibold text-white rounded-xl hover:bg-white/10">Back</button>
+            <button onClick={handleSubmitBallot} className="px-6 py-2.5 bg-[#C8372D] text-white text-xs font-semibold rounded-xl hover:bg-[#b02f26] shadow-lg flex items-center gap-2">
+              <Check className="w-4 h-4" /> Confirm & Cast
+            </button>
+          </div>
+        </div>
+      )}
+
+      {step === 'receipt' && currentVoter && (
+        <div className="backdrop-blur-md bg-white/10 rounded-2xl border border-white/20 p-8 shadow-2xl space-y-6 text-center max-w-lg mx-auto">
+          <div className="w-16 h-16 bg-emerald-500/20 text-emerald-300 rounded-full flex items-center justify-center mx-auto border border-emerald-500/30">
+            <CheckCircle2 className="w-8 h-8" />
+          </div>
+
+          <h3 className="text-2xl font-bold font-editorial text-white">Ballot Successfully Cast</h3>
+
+          <div className="p-6 bg-black/40 rounded-xl border border-white/10 text-left space-y-3">
+            <div className="flex justify-between text-xs">
+              <span className="text-slate-400">Voter ID:</span>
+              <span className="font-tabular font-bold text-white">{currentVoter.id}</span>
+            </div>
+            <div className="flex justify-between text-xs">
+              <span className="text-slate-400">Confirmation Hash:</span>
+              <span className="font-tabular font-bold text-[#F2C14E]">{confirmationHash}</span>
+            </div>
+          </div>
+
+          <div className="flex justify-center gap-3 pt-4">
+            <button onClick={() => window.print()} className="px-5 py-2.5 bg-white text-black text-xs font-semibold rounded-xl hover:bg-slate-200 flex items-center gap-2 shadow-lg">
+              <Printer className="w-4 h-4" /> Print
+            </button>
+            <button onClick={() => { setStep('login'); setCurrentVoter(null); setSelections({}); }} className="px-5 py-2.5 border border-white/20 text-xs font-semibold text-white rounded-xl hover:bg-white/10">Exit</button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ==========================================
+// TAB 3: PRESIDING OFFICER ADMIN CONSOLE (WITH FULL CRUD & AUTO-GENERATOR)
+// ==========================================
+function AdminConsoleView({ meta, seats, candidates, voters, boothSession }: {
+  meta: ElectionMeta;
+  seats: Record<string, Seat>;
+  candidates: Record<string, Candidate>;
+  voters: Record<string, Voter>;
+  boothSession: BoothSession;
+  liveTallies: Record<string, number>;
+  publishedTallies: Record<string, number>;
+}) {
+  const [isAdminAuth, setIsAdminAuth] = useState<boolean>(false);
+  const [adminPinInput, setAdminPinInput] = useState<string>('');
+  const [adminError, setAdminError] = useState<string>('');
+  const [adminTab, setAdminTab] = useState<'evm' | 'registry' | 'manager' | 'controls'>('evm');
+
+  const [isConnected, setIsConnected] = useState<boolean>(getConnectionStatus());
+  const [syncing, setSyncing] = useState<boolean>(false);
+  const [syncResult, setSyncResult] = useState<{ success: boolean; error?: string; details?: string } | null>(null);
+
+  useEffect(() => {
+    const unsubscribe = addConnectionListener((status) => {
+      setIsConnected(status);
+    });
+    return unsubscribe;
+  }, []);
+
+  // EVM Simulation State
+  const [simulatedSelections, setSimulatedSelections] = useState<Record<string, string>>({});
+  const [evmSeatIndex, setEvmSeatIndex] = useState<number>(0);
+  const [showSimulateDrawer, setShowSimulateDrawer] = useState<boolean>(false);
+
+  // Voter Form State (CRUD & Auto-Generator)
+  const [voterId, setVoterId] = useState<string>('');
+  const [voterName, setVoterName] = useState<string>('');
+  const [voterMode, setVoterMode] = useState<'IN_PERSON' | 'ABROAD_POSTAL'>('IN_PERSON');
+  const [voterPin, setVoterPin] = useState<string>('');
+  const [editingVoterId, setEditingVoterId] = useState<string | null>(null);
+
+  // Seat Form State (CRUD)
+  const [seatTitle, setSeatTitle] = useState<string>('');
+  const [seatOrder, setSeatOrder] = useState<number>(1);
+  const [editingSeatId, setEditingSeatId] = useState<string | null>(null);
+
+  // Candidate Form State (CRUD)
+  const [candName, setCandName] = useState<string>('');
+  const [candSeatId, setCandSeatId] = useState<string>('');
+  const [candButtonNo, setCandButtonNo] = useState<number>(1);
+  const [candManifesto, setCandManifesto] = useState<string>('');
+  const [candProfileUrl, setCandProfileUrl] = useState<string>('');
+  const [editingCandId, setEditingCandId] = useState<string | null>(null);
+
+  const handleAdminLogin = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (adminPinInput === '1234') {
+      setIsAdminAuth(true);
+      setAdminError('');
+    } else {
+      setAdminError('Invalid PIN (Default is 1234)');
+    }
+  };
+
+  const sortedSeats = Object.values(seats).sort((a, b) => a.order - b.order);
+  const pendingInPersonVoters = Object.values(voters).filter(v => v.mode === 'IN_PERSON' && !v.has_voted);
+
+  // Auto-generate credentials button handler
+  const handleAutoGenerate = () => {
+    const creds = generateVoterCredentials(voterMode);
+    setVoterId(creds.id);
+    setVoterPin(creds.pin);
+  };
+
+  const handleSaveVoter = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!voterId || !voterName || !voterPin) return;
+
+    if (editingVoterId) {
+      updateVoterRecord({
+        id: voterId,
+        name: voterName,
+        mode: voterMode,
+        pin: voterPin,
+        has_voted: voters[editingVoterId]?.has_voted || false,
+        channel: voters[editingVoterId]?.channel,
+        voted_at: voters[editingVoterId]?.voted_at
+      });
+      setEditingVoterId(null);
+    } else {
+      if (voters[voterId]) {
+        alert('Voter ID already exists.');
+        return;
+      }
+      addVoterRecord({
+        id: voterId,
+        name: voterName,
+        mode: voterMode,
+        pin: voterPin,
+        has_voted: false
+      });
+    }
+    setVoterId('');
+    setVoterName('');
+    setVoterPin('');
+  };
+
+  const handleSaveSeat = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!seatTitle) return;
+    const id = editingSeatId || 'seat_' + Date.now();
+    if (editingSeatId) {
+      updateSeat({ id, title: seatTitle, order: seatOrder });
+      setEditingSeatId(null);
+    } else {
+      addSeat({ id, title: seatTitle, order: seatOrder });
+    }
+    setSeatTitle('');
+    setSeatOrder(1);
+  };
+
+  const handleSaveCandidate = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!candName || !candSeatId) return;
+    const id = editingCandId || 'cand_' + Date.now();
+    const trimmedUrl = candProfileUrl.trim();
+    const payload: Candidate = {
+      id,
+      name: candName,
+      seat_id: candSeatId,
+      button_no: candButtonNo,
+      manifesto: candManifesto,
+      ...(trimmedUrl ? { profile_image_url: trimmedUrl } : {}),
+    };
+    if (editingCandId) {
+      updateCandidate(payload);
+      setEditingCandId(null);
+    } else {
+      addCandidate(payload);
+    }
+    setCandName('');
+    setCandManifesto('');
+    setCandProfileUrl('');
+  };
+
+  if (!isAdminAuth) {
+    return (
+      <div className="max-w-md mx-auto backdrop-blur-md bg-white/10 rounded-2xl border border-white/20 p-8 shadow-2xl text-center space-y-6 my-12">
+        <div className="w-14 h-14 bg-emerald-500/20 text-emerald-300 rounded-2xl flex items-center justify-center mx-auto border border-emerald-500/30">
+          <Lock className="w-7 h-7" />
+        </div>
+        <h2 className="text-xl font-bold font-editorial text-white">Presiding Officer Login</h2>
+
+        {adminError && <div className="p-3 rounded-xl bg-rose-500/20 text-rose-300 text-xs border border-rose-500/30">{adminError}</div>}
+
+        <form onSubmit={handleAdminLogin} className="space-y-4">
+          <input 
+            type="password"
+            maxLength={6}
+            value={adminPinInput}
+            onChange={e => setAdminPinInput(e.target.value)}
+            placeholder="PIN (1234)"
+            required
+            className="w-full px-4 py-3 bg-black/40 border border-white/20 rounded-xl text-sm text-center font-tabular tracking-widest text-white"
+          />
+          <button type="submit" className="w-full py-3 bg-white text-black text-xs font-semibold rounded-xl hover:bg-slate-200 shadow-lg">
+            Authenticate
+          </button>
+        </form>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-6">
+      
+      {/* Admin Header & Sub-Nav */}
+      <div className="backdrop-blur-md bg-white/10 rounded-2xl border border-white/20 p-6 shadow-2xl flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+        <div>
+          <h2 className="text-xl font-bold font-editorial text-white">Presiding Officer Console</h2>
+          <div className="flex items-center gap-2 mt-1">
+            <span className={`w-2.5 h-2.5 rounded-full ${isConnected ? 'bg-emerald-400 animate-pulse' : 'bg-amber-400 animate-bounce'}`}></span>
+            <span className="text-xs font-medium text-slate-300">
+              {isConnected ? 'Firebase RTDB: Connected (Live)' : 'Firebase RTDB: Connecting / Offline'}
+            </span>
+          </div>
+        </div>
+
+        <div className="w-full md:w-auto flex items-center gap-1 bg-black/30 backdrop-blur-md p-1 rounded-xl border border-white/10 overflow-x-auto max-w-full">
+          <button onClick={() => setAdminTab('evm')} className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-all whitespace-nowrap shrink-0 ${adminTab === 'evm' ? 'bg-white/25 text-white shadow' : 'text-slate-300 hover:text-white'}`}>EVM Booth</button>
+          <button onClick={() => setAdminTab('registry')} className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-all whitespace-nowrap shrink-0 ${adminTab === 'registry' ? 'bg-white/25 text-white shadow' : 'text-slate-300 hover:text-white'}`}>Voter Registry (CRUD)</button>
+          <button onClick={() => setAdminTab('manager')} className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-all whitespace-nowrap shrink-0 ${adminTab === 'manager' ? 'bg-white/25 text-white shadow' : 'text-slate-300 hover:text-white'}`}>Seats & Candidates</button>
+          <button onClick={() => setAdminTab('controls')} className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-all whitespace-nowrap shrink-0 ${adminTab === 'controls' ? 'bg-white/25 text-white shadow' : 'text-slate-300 hover:text-white'}`}>Election Controls</button>
+        </div>
+      </div>
+
+      {/* Sub-Tab 1: EVM Booth */}
+      {adminTab === 'evm' && (
+        <div className="space-y-6">
+          <div className="backdrop-blur-md bg-white/10 rounded-2xl border border-white/20 p-6 shadow-2xl space-y-4">
+            <h3 className="font-bold text-base font-editorial text-white">ESP8266 EVM Booth Terminal</h3>
+
+            {pendingInPersonVoters.length === 0 ? (
+              <p className="text-xs text-slate-400 py-4 text-center">All In-Person voters have voted.</p>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {pendingInPersonVoters.map(v => (
+                  <div key={v.id} className="p-4 rounded-xl border border-white/10 flex items-center justify-between bg-black/20">
+                    <div>
+                      <p className="font-bold text-sm text-white">{v.name}</p>
+                      <p className="text-xs font-tabular text-slate-400">ID: {v.id}</p>
+                    </div>
+                    <button
+                      onClick={() => {
+                        authorizeBooth(v.id);
+                        setSimulatedSelections({});
+                        setEvmSeatIndex(0);
+                        setShowSimulateDrawer(true);
+                      }}
+                      className="px-4 py-2 bg-emerald-500 text-white text-xs font-semibold rounded-xl hover:bg-emerald-600 shadow-lg"
+                    >
+                      Authorize Booth
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {showSimulateDrawer && (
+            <div className="backdrop-blur-md bg-black/80 text-white rounded-3xl p-6 border border-white/20 shadow-2xl space-y-6">
+              <div className="flex items-center justify-between border-b border-white/10 pb-4">
+                <h4 className="font-bold text-lg flex items-center gap-2"><Terminal className="w-5 h-5 text-amber-400" /> EVM Simulator</h4>
+                <button onClick={() => setShowSimulateDrawer(false)} className="text-slate-400 hover:text-white">Close</button>
+              </div>
+
+              <SectionSeatBallot
+                sortedSeats={sortedSeats}
+                candidates={candidates}
+                selections={simulatedSelections}
+                onSelect={(seatId, candId) => setSimulatedSelections(prev => ({ ...prev, [seatId]: candId }))}
+                currentSeatIndex={evmSeatIndex}
+                onChangeSeatIndex={setEvmSeatIndex}
+                onFinish={() => {
+                  castBoothVote(simulatedSelections);
+                  setShowSimulateDrawer(false);
+                  setEvmSeatIndex(0);
+                  alert('EVM Vote Cast & Synced!');
+                }}
+                finishLabel="Cast EVM Ballot"
+              />
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Sub-Tab 2: Voter Registry (WITH AUTO-GENERATOR & FULL CRUD) */}
+      {adminTab === 'registry' && (
+        <div className="space-y-6">
+          <div className="backdrop-blur-md bg-white/10 rounded-2xl border border-white/20 p-6 shadow-2xl space-y-4">
+            <div className="flex items-center justify-between border-b border-white/10 pb-3">
+              <h3 className="font-bold text-base font-editorial text-white">
+                {editingVoterId ? 'Edit Voter Record' : 'Add Voter Record (Manual or Auto-Generated)'}
+              </h3>
+              {!editingVoterId && (
+                <button
+                  type="button"
+                  onClick={handleAutoGenerate}
+                  className="px-4 py-2 bg-gradient-to-r from-amber-500 to-orange-500 text-white text-xs font-semibold rounded-xl hover:opacity-90 shadow-lg flex items-center gap-1.5"
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>Auto-Generate ID & PIN</span>
+                </button>
+              )}
+            </div>
+
+            <form onSubmit={handleSaveVoter} className="grid grid-cols-1 sm:grid-cols-4 gap-4">
+              <div>
+                <label className="block text-[10px] font-semibold text-slate-400 uppercase mb-1">Voting ID</label>
+                <input 
+                  type="text"
+                  value={voterId}
+                  onChange={e => setVoterId(e.target.value)}
+                  placeholder="KYC-106"
+                  required
+                  disabled={!!editingVoterId}
+                  className="w-full px-3.5 py-2.5 bg-black/40 border border-white/20 rounded-xl text-xs text-white font-tabular"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] font-semibold text-slate-400 uppercase mb-1">Member Name</label>
+                <input 
+                  type="text"
+                  value={voterName}
+                  onChange={e => setVoterName(e.target.value)}
+                  placeholder="Full Name"
+                  required
+                  className="w-full px-3.5 py-2.5 bg-black/40 border border-white/20 rounded-xl text-xs text-white"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] font-semibold text-slate-400 uppercase mb-1">Channel</label>
+                <select
+                  value={voterMode}
+                  onChange={e => setVoterMode(e.target.value as any)}
+                  className="w-full px-3.5 py-2.5 bg-black/40 border border-white/20 rounded-xl text-xs text-white"
+                >
+                  <option value="IN_PERSON" className="bg-slate-900">In-Person (EVM)</option>
+                  <option value="ABROAD_POSTAL" className="bg-slate-900">Abroad Postal</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-[10px] font-semibold text-slate-400 uppercase mb-1">Secret PIN</label>
+                <div className="flex gap-2">
+                  <input 
+                    type="text"
+                    value={voterPin}
+                    onChange={e => setVoterPin(e.target.value)}
+                    placeholder="PIN"
+                    required
+                    className="w-full px-3.5 py-2.5 bg-black/40 border border-white/20 rounded-xl text-xs text-white font-tabular"
+                  />
+                  <button type="submit" className="px-5 py-2.5 bg-white text-black text-xs font-semibold rounded-xl hover:bg-slate-200 shrink-0 shadow-lg">
+                    {editingVoterId ? 'Update' : 'Add'}
+                  </button>
+                </div>
+              </div>
+            </form>
+          </div>
+
+          {/* Voters Table */}
+          <div className="backdrop-blur-md bg-white/10 rounded-2xl border border-white/20 overflow-hidden shadow-2xl">
+            <div className="p-4 bg-black/30 border-b border-white/10">
+              <h3 className="font-bold text-sm text-white">Registered Voters ({Object.keys(voters).length})</h3>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-black/20 text-slate-400 uppercase font-semibold border-b border-white/15">
+                  <tr>
+                    <th className="p-3.5">ID</th>
+                    <th className="p-3.5">Name</th>
+                    <th className="p-3.5">Mode</th>
+                    <th className="p-3.5">PIN</th>
+                    <th className="p-3.5">Status</th>
+                    <th className="p-3.5 text-right">CRUD Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-white/10">
+                  {Object.values(voters).map(v => (
+                    <tr key={v.id} className="hover:bg-white/5">
+                      <td className="p-3.5 font-tabular font-bold text-white">{v.id}</td>
+                      <td className="p-3.5 font-semibold text-white">{v.name}</td>
+                      <td className="p-3.5">
+                        <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${v.mode === 'IN_PERSON' ? 'bg-emerald-500/20 text-emerald-300' : 'bg-amber-500/20 text-amber-300'}`}>
+                          {v.mode}
+                        </span>
+                      </td>
+                      <td className="p-3.5 font-tabular text-slate-300">{v.pin}</td>
+                      <td className="p-3.5">
+                        {v.has_voted ? <span className="text-emerald-400 font-semibold">Voted</span> : <span className="text-slate-400">Pending</span>}
+                      </td>
+                      <td className="p-3.5 text-right space-x-2">
+                        <button
+                          onClick={() => {
+                            setEditingVoterId(v.id);
+                            setVoterId(v.id);
+                            setVoterName(v.name);
+                            setVoterMode(v.mode);
+                            setVoterPin(v.pin);
+                          }}
+                          className="px-2.5 py-1 bg-white/20 text-white rounded text-[10px] hover:bg-white/30 active:scale-95 transition-transform duration-150"
+                        >
+                          <Edit2 className="w-3 h-3 inline" /> Edit
+                        </button>
+                        <button
+                          onClick={() => {
+                            if (confirm(`Delete voter ${v.name}?`)) deleteVoterRecord(v.id);
+                          }}
+                          className="px-2.5 py-1 bg-rose-500/20 text-rose-300 rounded text-[10px] hover:bg-rose-500/30 active:scale-95 transition-transform duration-150"
+                        >
+                          <Trash2 className="w-3 h-3 inline" /> Delete
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Sub-Tab 3: Seats & Candidates Manager (Full CRUD) */}
+      {adminTab === 'manager' && (
+        <div className="space-y-6">
+          {/* Seats CRUD */}
+          <div className="backdrop-blur-md bg-white/10 rounded-2xl border border-white/20 p-6 shadow-2xl space-y-4">
+            <h3 className="font-bold text-base font-editorial text-white">{editingSeatId ? 'Edit Seat' : 'Add Executive Seat'}</h3>
+            <form onSubmit={handleSaveSeat} className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div>
+                <label className="block text-[10px] font-semibold text-slate-400 uppercase mb-1">Seat Title</label>
+                <input 
+                  type="text" 
+                  value={seatTitle} 
+                  onChange={e => setSeatTitle(e.target.value)} 
+                  placeholder="President" 
+                  required
+                  className="w-full px-3.5 py-2.5 bg-black/40 border border-white/20 rounded-xl text-xs text-white"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] font-semibold text-slate-400 uppercase mb-1">Display Order</label>
+                <input 
+                  type="number" 
+                  value={seatOrder} 
+                  onChange={e => setSeatOrder(Number(e.target.value))} 
+                  required
+                  className="w-full px-3.5 py-2.5 bg-black/40 border border-white/20 rounded-xl text-xs text-white font-tabular"
+                />
+              </div>
+              <div className="flex items-end">
+                <button type="submit" className="w-full py-2.5 bg-white text-black text-xs font-semibold rounded-xl hover:bg-slate-200 shadow-lg">
+                  {editingSeatId ? 'Update Seat' : 'Add Seat'}
+                </button>
+              </div>
+            </form>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2">
+              {sortedSeats.map(seat => (
+                <div key={seat.id} className="p-3 bg-black/30 rounded-xl border border-white/10 flex items-center justify-between">
+                  <div>
+                    <p className="font-bold text-xs text-white">{seat.title}</p>
+                    <p className="text-[10px] text-slate-400">Order: {seat.order}</p>
+                  </div>
+                  <div className="space-x-1">
+                    <button onClick={() => { setEditingSeatId(seat.id); setSeatTitle(seat.title); setSeatOrder(seat.order); }} className="px-2 py-1 bg-white/20 text-white rounded text-[10px] active:scale-95 transition-transform duration-150">Edit</button>
+                    <button onClick={() => { if(confirm('Delete seat?')) deleteSeat(seat.id); }} className="px-2 py-1 bg-rose-500/20 text-rose-300 rounded text-[10px] active:scale-95 transition-transform duration-150">Del</button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Candidates CRUD */}
+          <div className="backdrop-blur-md bg-white/10 rounded-2xl border border-white/20 p-6 shadow-2xl space-y-4">
+            <h3 className="font-bold text-base font-editorial text-white">{editingCandId ? 'Edit Candidate' : 'Add Candidate'}</h3>
+            <form onSubmit={handleSaveCandidate} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+              <div>
+                <label className="block text-[10px] font-semibold text-slate-400 uppercase mb-1">Candidate Name</label>
+                <input 
+                  type="text" 
+                  value={candName} 
+                  onChange={e => setCandName(e.target.value)} 
+                  placeholder="Name" 
+                  required
+                  className="w-full px-3.5 py-2.5 bg-black/40 border border-white/20 rounded-xl text-xs text-white"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] font-semibold text-slate-400 uppercase mb-1">Executive Seat</label>
+                <select
+                  value={candSeatId}
+                  onChange={e => setCandSeatId(e.target.value)}
+                  required
+                  className="w-full px-3.5 py-2.5 bg-black/40 border border-white/20 rounded-xl text-xs text-white"
+                >
+                  <option value="" className="bg-slate-900">Select Seat</option>
+                  {sortedSeats.map(s => <option key={s.id} value={s.id} className="bg-slate-900">{s.title}</option>)}
+                </select>
+              </div>
+              <div>
+                <label className="block text-[10px] font-semibold text-slate-400 uppercase mb-1">Button #</label>
+                <input 
+                  type="number" 
+                  value={candButtonNo} 
+                  onChange={e => setCandButtonNo(Number(e.target.value))} 
+                  required
+                  className="w-full px-3.5 py-2.5 bg-black/40 border border-white/20 rounded-xl text-xs text-white font-tabular"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] font-semibold text-slate-400 uppercase mb-1">Manifesto</label>
+                <input 
+                  type="text" 
+                  value={candManifesto} 
+                  onChange={e => setCandManifesto(e.target.value)} 
+                  placeholder="Manifesto"
+                  className="w-full px-3.5 py-2.5 bg-black/40 border border-white/20 rounded-xl text-xs text-white"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] font-semibold text-slate-400 uppercase mb-1">Profile Picture URL (Drive)</label>
+                <div className="flex gap-2">
+                  <input 
+                    type="url" 
+                    value={candProfileUrl} 
+                    onChange={e => setCandProfileUrl(e.target.value)} 
+                    placeholder="https://drive.google.com/..."
+                    className="w-full px-3.5 py-2.5 bg-black/40 border border-white/20 rounded-xl text-xs text-white"
+                  />
+                  <button type="submit" className="px-4 py-2.5 bg-white text-black text-xs font-semibold rounded-xl hover:bg-slate-200 shrink-0 shadow-lg">
+                    {editingCandId ? 'Update' : 'Add'}
+                  </button>
+                </div>
+              </div>
+            </form>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
+              {Object.values(candidates).map(c => {
+                const seatObj = seats[c.seat_id];
+                return (
+                  <div key={c.id} className="p-3 bg-black/30 rounded-xl border border-white/10 flex items-center justify-between gap-3">
+                    <CandidateAvatar url={c.profile_image_url} name={c.name} size="sm" />
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span className="font-tabular font-bold px-1.5 py-0.5 rounded bg-white/20 text-white text-[10px]">#{c.button_no}</span>
+                        <p className="font-bold text-xs text-white truncate">{c.name}</p>
+                      </div>
+                      <p className="text-[10px] text-slate-400 truncate">Seat: {seatObj?.title}</p>
+                    </div>
+                    <div className="space-x-1 shrink-0">
+                      <button onClick={() => { setEditingCandId(c.id); setCandName(c.name); setCandSeatId(c.seat_id); setCandButtonNo(c.button_no); setCandManifesto(c.manifesto || ''); setCandProfileUrl(c.profile_image_url || ''); }} className="px-2 py-1 bg-white/20 text-white rounded text-[10px] active:scale-95 transition-transform duration-150">Edit</button>
+                      <button onClick={() => { if(confirm('Delete candidate?')) deleteCandidate(c.id); }} className="px-2 py-1 bg-rose-500/20 text-rose-300 rounded text-[10px] active:scale-95 transition-transform duration-150">Del</button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Sub-Tab 4: Election Controls */}
+      {adminTab === 'controls' && (
+        <div className="backdrop-blur-md bg-white/10 rounded-2xl border border-white/20 p-6 shadow-2xl space-y-6">
+          <h3 className="font-bold text-base font-editorial text-white">Election Lifecycle Controls</h3>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div className="p-5 rounded-xl border border-white/10 bg-black/30 space-y-3">
+              <h4 className="font-bold text-sm text-white">Status: {meta.status}</h4>
+              <button
+                onClick={() => {
+                  toggleElectionStatus(meta.status === 'OPEN' ? 'CLOSED' : 'OPEN');
+                  window.location.reload();
+                }}
+                className={`w-full py-2.5 rounded-xl text-xs font-semibold text-white ${meta.status === 'OPEN' ? 'bg-rose-600' : 'bg-emerald-600'}`}
+              >
+                {meta.status === 'OPEN' ? 'Close Election' : 'Open Election'}
+              </button>
+            </div>
+
+            <div className="p-5 rounded-xl border border-white/10 bg-black/30 space-y-3">
+              <h4 className="font-bold text-sm text-white">Flush Batch Tallies</h4>
+              <button onClick={() => { forcePublish(); alert('Flushed!'); window.location.reload(); }} className="w-full py-2.5 bg-white text-black text-xs font-semibold rounded-xl hover:bg-slate-200">
+                Force Publish Batch
+              </button>
+            </div>
+
+            <div className="p-5 rounded-xl border border-white/10 bg-black/30 space-y-3">
+              <h4 className="font-bold text-sm text-white">Export Report</h4>
+              <button onClick={() => {
+                const report = { meta, votersCount: Object.keys(voters).length };
+                const blob = new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = 'election_report.json';
+                a.click();
+              }} className="w-full py-2.5 bg-emerald-600 text-white text-xs font-semibold rounded-xl hover:bg-emerald-700">
+                Export JSON
+              </button>
+            </div>
+
+            <div className="p-5 rounded-xl border border-white/10 bg-black/30 space-y-3">
+              <h4 className="font-bold text-sm text-white">Firebase RTDB Sync</h4>
+              <p className="text-[11px] text-slate-400">Push all local seats, candidates, voters, and tallies to Firebase Realtime Database.</p>
+              <button 
+                onClick={async () => {
+                  setSyncing(true);
+                  setSyncResult(null);
+                  const res = await syncLocalDataToRTDB();
+                  setSyncing(false);
+                  setSyncResult(res);
+                }} 
+                disabled={syncing}
+                className="w-full py-2.5 bg-gradient-to-r from-amber-500 to-orange-500 text-white text-xs font-semibold rounded-xl hover:opacity-90 disabled:opacity-50 shadow-lg flex items-center justify-center gap-2"
+              >
+                {syncing ? (
+                  <>
+                    <RefreshCw className="w-4 h-4 animate-spin" />
+                    Syncing to RTDB...
+                  </>
+                ) : (
+                  <>
+                    <Database className="w-4 h-4" />
+                    Sync Local Data to RTDB
+                  </>
+                )}
+              </button>
+
+              {syncResult && (
+                <div className={`p-3 rounded-xl text-xs border space-y-1 ${
+                  syncResult.success ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30' : 'bg-rose-500/20 text-rose-300 border-rose-500/30'
+                }`}>
+                  <p className="font-bold flex items-center gap-1.5">
+                    {syncResult.success ? <CheckCircle2 className="w-4 h-4" /> : <AlertCircle className="w-4 h-4" />}
+                    {syncResult.success ? 'Sync Successful!' : 'Sync Failed'}
+                  </p>
+                  {!syncResult.success && (
+                    <div className="text-[11px] space-y-0.5 opacity-90">
+                      <p><strong>Error:</strong> {syncResult.error}</p>
+                      <p><strong>Details:</strong> {syncResult.details}</p>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+
+            <div className="p-5 rounded-xl border border-rose-500/30 bg-rose-950/20 space-y-3">
+              <h4 className="font-bold text-sm text-rose-300">System Reset (Clear All Votes)</h4>
+              <p className="text-[11px] text-slate-400">Zeroes out all vote tallies, ballot counts, and resets all voter voting statuses back to pending.</p>
+              <button
+                onClick={() => {
+                  if (confirm('WARNING: Are you sure you want to completely reset the system and clear all votes? This action cannot be undone.')) {
+                    resetElectionSystem();
+                    alert('Election system has been successfully reset.');
+                    window.location.reload();
+                  }
+                }}
+                className="w-full py-2.5 bg-rose-600 text-white text-xs font-semibold rounded-xl hover:bg-rose-700 shadow-lg cursor-pointer"
+              >
+                Reset Entire System
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ==========================================
+// FIREBASE CONFIG MODAL
+// ==========================================
+function FirebaseConfigModal({ config, onClose, onSave }: {
+  config: any;
+  onClose: () => void;
+  onSave: (cfg: any) => void;
+}) {
+  const [apiKey, setApiKey] = useState(config.apiKey || '');
+  const [databaseURL, setDatabaseURL] = useState(config.databaseURL || '');
+  const [projectId, setProjectId] = useState(config.projectId || '');
+
+  return (
+    <div className="fixed inset-0 bg-black/70 backdrop-blur-md z-50 flex items-center justify-center p-4">
+      <div className="backdrop-blur-xl bg-slate-900/90 rounded-2xl border border-white/20 max-w-md w-full p-6 shadow-2xl space-y-6 text-white">
+        <div className="flex items-center justify-between border-b border-white/10 pb-3">
+          <h3 className="font-bold text-lg font-editorial">Firebase RTDB Settings</h3>
+          <button onClick={onClose} className="text-slate-400 hover:text-white"><X className="w-5 h-5" /></button>
+        </div>
+
+        <form onSubmit={(e) => { e.preventDefault(); onSave({ apiKey, databaseURL, projectId, configured: true }); }} className="space-y-4">
+          <div>
+            <label className="block text-[10px] font-semibold text-slate-400 uppercase mb-1">API Key</label>
+            <input type="text" value={apiKey} onChange={e => setApiKey(e.target.value)} className="w-full px-3 py-2 bg-black/40 border border-white/20 rounded-xl text-xs text-white" />
+          </div>
+          <div>
+            <label className="block text-[10px] font-semibold text-slate-400 uppercase mb-1">Database URL</label>
+            <input type="text" value={databaseURL} onChange={e => setDatabaseURL(e.target.value)} className="w-full px-3 py-2 bg-black/40 border border-white/20 rounded-xl text-xs text-white" />
+          </div>
+          <div>
+            <label className="block text-[10px] font-semibold text-slate-400 uppercase mb-1">Project ID</label>
+            <input type="text" value={projectId} onChange={e => setProjectId(e.target.value)} className="w-full px-3 py-2 bg-black/40 border border-white/20 rounded-xl text-xs text-white" />
+          </div>
+          <div className="flex justify-end gap-3 pt-4 border-t border-white/10">
+            <button type="button" onClick={onClose} className="px-4 py-2 border border-white/20 text-xs font-semibold rounded-xl">Cancel</button>
+            <button type="submit" className="px-5 py-2 bg-emerald-600 text-white text-xs font-semibold rounded-xl hover:bg-emerald-700">Save</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}

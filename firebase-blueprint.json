@@ -1,0 +1,114 @@
+{
+  "entities": {
+    "Seat": {
+      "title": "Seat",
+      "description": "Executive election seat",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64 },
+        "title": { "type": "string", "maxLength": 100 },
+        "order": { "type": "number" }
+      },
+      "required": ["id", "title", "order"]
+    },
+    "Candidate": {
+      "title": "Candidate",
+      "description": "Election candidate",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64 },
+        "name": { "type": "string", "maxLength": 100 },
+        "seat_id": { "type": "string", "maxLength": 64 },
+        "button_no": { "type": "number" },
+        "manifesto": { "type": "string", "maxLength": 500 }
+      },
+      "required": ["id", "name", "seat_id", "button_no"]
+    },
+    "Voter": {
+      "title": "Voter",
+      "description": "Club voter record",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64 },
+        "name": { "type": "string", "maxLength": 100 },
+        "mode": { "type": "string", "enum": ["IN_PERSON", "ABROAD_POSTAL"] },
+        "pin": { "type": "string", "maxLength": 32 },
+        "has_voted": { "type": "boolean" },
+        "channel": { "type": "string", "enum": ["EVM", "POSTAL"] },
+        "voted_at": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "name", "mode", "pin", "has_voted"]
+    },
+    "ElectionMeta": {
+      "title": "ElectionMeta",
+      "description": "Election metadata and status",
+      "type": "object",
+      "properties": {
+        "club_name": { "type": "string", "maxLength": 100 },
+        "status": { "type": "string", "enum": ["OPEN", "CLOSED"] },
+        "total_ballots_cast": { "type": "number" },
+        "last_published_at_vote": { "type": "number" }
+      },
+      "required": ["club_name", "status", "total_ballots_cast", "last_published_at_vote"]
+    },
+    "Tally": {
+      "title": "Tally",
+      "description": "Candidate vote count",
+      "type": "object",
+      "properties": {
+        "count": { "type": "number" }
+      },
+      "required": ["count"]
+    },
+    "BoothSession": {
+      "title": "BoothSession",
+      "description": "EV machine booth voting session state",
+      "type": "object",
+      "properties": {
+        "unlocked": { "type": "boolean" },
+        "active_voter_id": { "type": "string", "maxLength": 64 },
+        "current_seat_index": { "type": "number" }
+      },
+      "required": ["unlocked", "current_seat_index"]
+    }
+  },
+  "firestore": {
+    "/seats/{seatId}": {
+      "schema": { "$ref": "#/entities/Seat" },
+      "description": "Election seats"
+    },
+    "/candidates/{candId}": {
+      "schema": { "$ref": "#/entities/Candidate" },
+      "description": "Election candidates"
+    },
+    "/voters/{voterId}": {
+      "schema": { "$ref": "#/entities/Voter" },
+      "description": "Eligible voters"
+    },
+    "/meta/election": {
+      "schema": { "$ref": "#/entities/ElectionMeta" },
+      "description": "Global election metadata"
+    },
+    "/live_tallies/{tallyId}": {
+      "schema": { "$ref": "#/entities/Tally" },
+      "description": "Live vote tallies per candidate"
+    },
+    "/published_tallies/{tallyId}": {
+      "schema": { "$ref": "#/entities/Tally" },
+      "description": "Published vote tallies per candidate"
+    },
+    "/booth_session/session": {
+      "schema": { "$ref": "#/entities/BoothSession" },
+      "description": "EVM booth session state"
+    },
+    "/test/connection": {
+      "schema": {
+        "type": "object",
+        "properties": {
+          "status": { "type": "string" }
+        }
+      },
+      "description": "Connection test document"
+    }
+  }
+}

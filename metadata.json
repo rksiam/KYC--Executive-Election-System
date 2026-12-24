@@ -1,0 +1,8 @@
+{
+  "name": "Hybrid KYC-Executive Election System",
+  "description": "Hybrid Executive Election System combining in-person ESP8266 EVM booth and online postal ballot portal for club members.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
