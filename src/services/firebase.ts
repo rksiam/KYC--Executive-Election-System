@@ -87,6 +87,7 @@ export interface Voter {
   has_voted: boolean;
   voter_country?: string;
   voter_contact?: string;
+  pr_url?: string;
   channel?: 'EVM' | 'POSTAL';
   voted_at?: string;
   casted_vote?: string;
@@ -209,6 +210,9 @@ function normalizeVoterRecord(raw: any): { voter: Voter; migrated: boolean } {
     if (country) cleanVoter.voter_country = country;
     if (contact) cleanVoter.voter_contact = contact;
   }
+
+  const prUrl = typeof raw?.pr_url === 'string' ? raw.pr_url.trim() : '';
+  if (prUrl) cleanVoter.pr_url = prUrl;
 
   if (raw?.channel === 'EVM' || raw?.channel === 'POSTAL') cleanVoter.channel = raw.channel;
   if (typeof raw?.voted_at === 'string' && raw.voted_at) cleanVoter.voted_at = raw.voted_at;

@@ -7,9 +7,11 @@ import React, { useState, useEffect } from 'react';
 import { 
   Shield, Users, Vote, Settings, Lock, CheckCircle2, AlertCircle, 
   RefreshCw, Award, Globe, Building2, Check, Download, ExternalLink, 
-  ChevronRight, ArrowLeft, ArrowRight, Printer, Key, Database, X, Plus, Terminal, Edit2, Trash2, Sparkles, User, MessageCircle, MapPin, Phone, RotateCcw, Search, Filter
+  ChevronRight, ArrowLeft, ArrowRight, Printer, Key, Database, X, Plus, Terminal, Edit2, Trash2, Sparkles, User, MessageCircle, MapPin, Phone, RotateCcw, Search, Filter, LayoutGrid
 } from 'lucide-react';
 import StarryBackground from './components/StarryBackground';
+import SeatBarChartCard from './components/SeatBarChartCard';
+import VoteCastedPhotocard from './components/VoteCastedPhotocard';
 import { 
   getElectionMeta, getSeats, getCandidates, getVoters, getLiveTallies, 
   getPublishedTallies, getBoothSession, saveBoothSession, castPostalBallot, 
@@ -58,7 +60,7 @@ function buildWhatsAppInviteUrl(voter: Voter): string | null {
   return `https://wa.me/${digits}?text=${encodeURIComponent(message)}`;
 }
 
-function CandidateAvatar({ url, name, size = 'lg' }: { url?: string; name: string; size?: 'sm' | 'lg' }) {
+function CandidateAvatar({ url, name, size = 'lg' }: { url?: string; name: string; size?: 'sm' | 'md' | 'lg' | 'responsive' }) {
   const [imgError, setImgError] = useState(false);
   const resolvedUrl = normalizeDriveImageUrl(url);
 
@@ -66,8 +68,19 @@ function CandidateAvatar({ url, name, size = 'lg' }: { url?: string; name: strin
     setImgError(false);
   }, [url]);
 
-  const sizeClasses = size === 'sm' ? 'w-11 h-11 ring-2' : 'w-20 h-20 sm:w-24 sm:h-24 ring-4';
-  const iconClasses = size === 'sm' ? 'w-5 h-5' : 'w-10 h-10 sm:w-12 sm:h-12';
+  const sizeClasses =
+    size === 'sm'
+      ? 'w-11 h-11 ring-2'
+      : size === 'responsive'
+        ? 'w-12 h-12 sm:w-16 sm:h-16 lg:w-20 lg:h-20 ring-2 sm:ring-4'
+        : 'w-20 h-20 sm:w-24 sm:h-24 ring-4';
+
+  const iconClasses =
+    size === 'sm'
+      ? 'w-5 h-5'
+      : size === 'responsive'
+        ? 'w-6 h-6 sm:w-8 sm:h-8 lg:w-10 lg:h-10'
+        : 'w-10 h-10 sm:w-12 sm:h-12';
 
   if (resolvedUrl && !imgError) {
     return (
@@ -90,6 +103,85 @@ function CandidateAvatar({ url, name, size = 'lg' }: { url?: string; name: strin
   );
 }
 
+function getCountryFlagEmoji(country?: string): string {
+  if (!country) return '🇧🇩';
+  const c = country.trim().toLowerCase();
+  if (c.includes('united kingdom') || c.includes('uk') || c.includes('britain') || c.includes('england') || c.includes('scotland')) return '🇬🇧';
+  if (c.includes('united states') || c.includes('usa') || c.includes('america')) return '🇺🇸';
+  if (c.includes('united arab emirates') || c.includes('uae') || c.includes('dubai')) return '🇦🇪';
+  if (c.includes('saudi')) return '🇸🇦';
+  if (c.includes('singapore')) return '🇸🇬';
+  if (c.includes('canada')) return '🇨🇦';
+  if (c.includes('qatar')) return '🇶🇦';
+  if (c.includes('oman')) return '🇴🇲';
+  if (c.includes('kuwait')) return '🇰🇼';
+  if (c.includes('bahrain')) return '🇧🇭';
+  if (c.includes('malaysia')) return '🇲🇾';
+  if (c.includes('italy') || c.includes('italia')) return '🇮🇹';
+  if (c.includes('australia')) return '🇦🇺';
+  if (c.includes('germany') || c.includes('deutschland')) return '🇩🇪';
+  if (c.includes('france')) return '🇫🇷';
+  if (c.includes('spain')) return '🇪🇸';
+  if (c.includes('portugal')) return '🇵🇹';
+  if (c.includes('netherlands') || c.includes('holland')) return '🇳🇱';
+  if (c.includes('switzerland')) return '🇨🇭';
+  if (c.includes('sweden')) return '🇸🇪';
+  if (c.includes('norway')) return '🇳🇴';
+  if (c.includes('finland')) return '🇫🇮';
+  if (c.includes('denmark')) return '🇩🇰';
+  if (c.includes('ireland')) return '🇮🇪';
+  if (c.includes('japan')) return '🇯🇵';
+  if (c.includes('korea')) return '🇰🇷';
+  if (c.includes('india')) return '🇮🇳';
+  if (c.includes('pakistan')) return '🇵🇰';
+  if (c.includes('bangladesh')) return '🇧🇩';
+  return '🇧🇩'; // Fallback Bangladeshi Flag for all
+}
+
+function VoterAvatar({ voter, size = 'md' }: { voter: Voter; size?: 'sm' | 'md' | 'lg' }) {
+  const [imgError, setImgError] = useState(false);
+  const resolvedUrl = normalizeDriveImageUrl(voter.pr_url);
+
+  useEffect(() => {
+    setImgError(false);
+  }, [voter.pr_url]);
+
+  const sizeClasses =
+    size === 'sm'
+      ? 'w-8 h-8 text-[11px] ring-1'
+      : size === 'md'
+        ? 'w-14 h-14 sm:w-16 sm:h-16 text-sm ring-2'
+        : 'w-20 h-20 text-base ring-4';
+
+  const initials = voter.name
+    .split(' ')
+    .filter(Boolean)
+    .slice(0, 2)
+    .map(p => p[0].toUpperCase())
+    .join('') || 'V';
+
+  if (resolvedUrl && !imgError) {
+    return (
+      <div className={`${sizeClasses} rounded-full ring-white/20 border border-white/25 overflow-hidden bg-slate-900 shrink-0 shadow-xl flex items-center justify-center`}>
+        <img
+          src={resolvedUrl}
+          alt={voter.name}
+          referrerPolicy="no-referrer"
+          onError={() => setImgError(true)}
+          className="w-full h-full object-cover"
+        />
+      </div>
+    );
+  }
+
+  return (
+    <div className={`${sizeClasses} rounded-full ring-white/20 border border-amber-400/40 bg-gradient-to-br from-amber-500/25 via-orange-500/20 to-black/40 flex items-center justify-center shrink-0 shadow-xl text-amber-200 font-bold select-none`}>
+      {initials}
+    </div>
+  );
+}
+
+
 function SectionSeatBallot({
   sortedSeats,
   candidates,
@@ -111,7 +203,7 @@ function SectionSeatBallot({
 }) {
   if (sortedSeats.length === 0) {
     return (
-      <div className="backdrop-blur-xl bg-white/[0.08] rounded-3xl border border-white/20 p-8 text-center text-sm text-slate-300">
+      <div className="backdrop-blur-md bg-white/[0.04] rounded-3xl border border-white/20 p-8 text-center text-sm text-slate-300 shadow-[0_8px_32px_0_rgba(0,0,0,0.36)]">
         No seats configured for voting.
       </div>
     );
@@ -125,31 +217,31 @@ function SectionSeatBallot({
   const selectedCandId = selections[currentSeat.id];
   const isLastSeat = safeIndex === sortedSeats.length - 1;
 
-  // 2 candidates -> 2 cols; 3-4 candidates -> 2x2 grid; 5+ candidates -> 3x3 grid
+  // Always 2 cols on mobile (2x2 layout); max-w-2xl on larger screens for <= 4 candidates; 3 cols for 5+
   const gridColsClass =
     seatCandidates.length <= 4
-      ? 'grid-cols-1 sm:grid-cols-2 max-w-2xl mx-auto'
-      : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3';
+      ? 'grid-cols-2 max-w-2xl mx-auto'
+      : 'grid-cols-2 lg:grid-cols-3';
 
   return (
     <div className="space-y-6">
       {/* Primary Seat Card */}
-      <div className="backdrop-blur-xl bg-white/[0.08] rounded-3xl border border-white/20 p-6 sm:p-8 shadow-2xl space-y-6">
+      <div className="backdrop-blur-xl bg-white/[0.04] rounded-3xl border border-white/15 p-4 sm:p-8 shadow-2xl space-y-5 sm:space-y-6">
         {/* Seat Name Centered in the Middle */}
-        <div className="text-center space-y-1.5 pb-4 border-b border-white/10">
-          <p className="text-xs font-tabular text-slate-400">
+        <div className="text-center space-y-1 pb-3 sm:pb-4 border-b border-white/10">
+          <p className="text-[11px] sm:text-xs font-tabular text-slate-400">
             Seat {safeIndex + 1} of {sortedSeats.length}
           </p>
-          <h3 className="text-2xl sm:text-3xl font-bold font-editorial text-white tracking-tight">
+          <h3 className="text-xl sm:text-3xl font-bold font-editorial text-white tracking-tight">
             {currentSeat.title}
           </h3>
         </div>
 
-        {/* Adaptive Candidate Grid (2 / 2x2 / 3x3) */}
+        {/* Adaptive Candidate Grid (Phone: 2x2, Desktop: 2 or 3 cols) */}
         {seatCandidates.length === 0 ? (
           <p className="text-xs text-slate-400 text-center py-8">No candidates registered for this seat.</p>
         ) : (
-          <div className={`grid ${gridColsClass} gap-5 sm:gap-6`}>
+          <div className={`grid ${gridColsClass} gap-2.5 sm:gap-5 lg:gap-6`}>
             {seatCandidates.map(cand => {
               const isSelected = selectedCandId === cand.id;
               return (
@@ -157,39 +249,51 @@ function SectionSeatBallot({
                   type="button"
                   key={cand.id}
                   onClick={() => onSelect(currentSeat.id, cand.id)}
-                  className={`group relative p-6 sm:p-7 rounded-3xl border text-center transition-all duration-200 flex flex-col items-center justify-center gap-4 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F2C14E] active:scale-95 overflow-hidden ${
+                  className={`group relative p-3 sm:p-5 lg:p-6 rounded-2xl sm:rounded-3xl border text-center transition-all duration-200 flex flex-col items-center justify-between min-h-[175px] sm:min-h-[235px] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F2C14E] active:scale-95 overflow-hidden w-full ${
                     isSelected
                       ? 'border-[#C8372D] ring-2 ring-[#C8372D]/60 bg-[#C8372D]/20 shadow-[0_20px_50px_rgba(200,55,45,0.3)]'
-                      : 'border-white/20 backdrop-blur-xl bg-white/[0.07] hover:bg-white/[0.12] hover:border-white/40 shadow-[0_15px_35px_rgba(0,0,0,0.5)]'
+                      : 'border-white/15 backdrop-blur-xl bg-white/[0.04] hover:bg-white/[0.08] hover:border-white/30 shadow-[0_15px_35px_rgba(0,0,0,0.5)]'
                   }`}
                 >
                   {/* Glowing ambient background blob */}
-                  <div className="absolute -top-12 -left-12 w-32 h-32 bg-amber-500/10 rounded-full blur-2xl pointer-events-none group-hover:bg-amber-500/25 transition-all" />
-                  <div className="absolute -bottom-12 -right-12 w-32 h-32 bg-rose-500/10 rounded-full blur-2xl pointer-events-none group-hover:bg-rose-500/25 transition-all" />
+                  <div className="absolute -top-12 -left-12 w-24 sm:w-32 h-24 sm:h-32 bg-amber-500/10 rounded-full blur-2xl pointer-events-none group-hover:bg-amber-500/25 transition-all" />
+                  <div className="absolute -bottom-12 -right-12 w-24 sm:w-32 h-24 sm:h-32 bg-rose-500/10 rounded-full blur-2xl pointer-events-none group-hover:bg-rose-500/25 transition-all" />
 
                   {/* Top-Left Ballot Number Badge */}
-                  <div className="absolute top-3.5 left-3.5 z-10 px-3 py-1 rounded-xl bg-black/60 backdrop-blur-md border border-white/20 text-xs font-tabular font-bold text-[#F2C14E] shadow-md">
-                    Ballot #{cand.button_no}
+                  <div className="absolute top-2 left-2 sm:top-3.5 sm:left-3.5 z-10 px-2 py-0.5 sm:px-3 sm:py-1 rounded-lg sm:rounded-xl bg-black/70 backdrop-blur-md border border-white/20 text-[10px] sm:text-xs font-tabular font-bold text-[#F2C14E] shadow-md">
+                    {cand.button_no}
                   </div>
 
                   {/* Top-Right Selection Checkmark */}
                   {isSelected && (
-                    <div className="absolute top-3.5 right-3.5 z-10 w-7 h-7 rounded-full bg-[#C8372D] text-white flex items-center justify-center shadow-lg animate-pulse">
-                      <Check className="w-4 h-4" />
+                    <div className="absolute top-2 right-2 sm:top-3.5 sm:right-3.5 z-10 w-5 h-5 sm:w-7 sm:h-7 rounded-full bg-[#C8372D] text-white flex items-center justify-center shadow-lg animate-pulse">
+                      <Check className="w-3 h-3 sm:w-4 sm:h-4" />
                     </div>
                   )}
 
-                  <div className="relative z-15 mt-2">
-                    <CandidateAvatar url={cand.profile_image_url} name={cand.name} size="lg" />
+                  <div className="relative z-15 mt-3 sm:mt-2">
+                    <CandidateAvatar url={cand.profile_image_url} name={cand.name} size="responsive" />
                   </div>
 
-                  <div className="space-y-1.5 w-full relative z-15">
-                    <h4 className="font-bold text-lg text-white leading-snug tracking-tight">{cand.name}</h4>
+                  <div className="space-y-1 w-full relative z-15 mt-1 sm:mt-2">
+                    <h4 className="font-bold text-xs sm:text-base text-white leading-tight tracking-tight break-words line-clamp-2 px-0.5">
+                      {cand.name}
+                    </h4>
                     {cand.manifesto && (
-                      <p className="text-xs text-slate-300 leading-relaxed line-clamp-2 px-1">
+                      <p className="text-[10px] sm:text-xs text-slate-300 leading-snug line-clamp-2 sm:line-clamp-3 px-0.5 break-words">
                         {cand.manifesto}
                       </p>
                     )}
+                  </div>
+
+                  <div className="w-full pt-1.5 sm:pt-2 mt-auto relative z-15">
+                    <span className={`block w-full py-1 sm:py-1.5 px-2 rounded-lg text-[10px] sm:text-xs font-semibold transition-all ${
+                      isSelected
+                        ? 'bg-[#C8372D] text-white shadow'
+                        : 'bg-white/10 group-hover:bg-white/15 text-slate-200'
+                    }`}>
+                      {isSelected ? 'Selected' : 'Select'}
+                    </span>
                   </div>
                 </button>
               );
@@ -199,7 +303,7 @@ function SectionSeatBallot({
       </div>
 
       {/* Section-by-Section Previous / Next Controls */}
-      <div className="flex items-center justify-between gap-3 backdrop-blur-md bg-white/10 rounded-2xl border border-white/20 p-4 sm:p-5 shadow-2xl">
+      <div className="flex items-center justify-between gap-3 backdrop-blur-md bg-white/[0.04] rounded-2xl border border-white/20 p-4 sm:p-5 shadow-[0_8px_32px_0_rgba(0,0,0,0.36)]">
         <button
           type="button"
           onClick={() => onChangeSeatIndex(Math.max(0, safeIndex - 1))}
@@ -242,10 +346,13 @@ function SectionSeatBallot({
   );
 }
 
-function parseInitialTab(): 'results' | 'postal' | 'admin' {
+function parseInitialTab(): 'results' | 'allresults' | 'postal' | 'admin' {
   if (typeof window === 'undefined') return 'results';
   const path = window.location.pathname.toLowerCase();
   const hash = window.location.hash.toLowerCase();
+  if (path.includes('allresults') || path.includes('all-results') || hash.includes('allresults') || hash.includes('all-results')) {
+    return 'allresults';
+  }
   if (path.includes('postal') || hash.includes('postal')) {
     return 'postal';
   }
@@ -256,7 +363,7 @@ function parseInitialTab(): 'results' | 'postal' | 'admin' {
 }
 
 export default function App() {
-  const [activeTab, setActiveTab] = useState<'results' | 'postal' | 'admin'>(parseInitialTab);
+  const [activeTab, setActiveTab] = useState<'results' | 'allresults' | 'postal' | 'admin'>(parseInitialTab);
   const [meta, setMeta] = useState<ElectionMeta>(getElectionMeta());
   const [seats, setSeats] = useState<Record<string, Seat>>(getSeats());
   const [candidates, setCandidates] = useState<Record<string, Candidate>>(getCandidates());
@@ -268,13 +375,21 @@ export default function App() {
   const [showConfigModal, setShowConfigModal] = useState<boolean>(false);
   const [firebaseConfigInput, setFirebaseConfigInput] = useState(getFirebaseConfig());
 
-  const handleTabChange = (newTab: 'results' | 'postal' | 'admin', pushHistory = true) => {
+  const handleTabChange = (newTab: 'results' | 'allresults' | 'postal' | 'admin', pushHistory = true) => {
     setActiveTab(newTab);
     if (pushHistory && typeof window !== 'undefined') {
-      const targetPath = newTab === 'postal' ? '/postalballot' : newTab === 'admin' ? '/admin' : '/';
+      const targetPath =
+        newTab === 'allresults'
+          ? '/allresults'
+          : newTab === 'postal'
+            ? '/postalballot'
+            : newTab === 'admin'
+              ? '/admin'
+              : '/';
       if (window.location.pathname !== targetPath) {
         window.history.pushState({ tab: newTab }, '', targetPath);
       }
+      window.scrollTo({ top: 0, behavior: 'smooth' });
     }
   };
 
@@ -357,7 +472,7 @@ export default function App() {
           </div>
 
           {/* Navigation Tabs */}
-          <nav className="w-full md:w-auto grid grid-cols-3 md:flex md:items-center gap-1 bg-white/[0.06] backdrop-blur-md p-1 rounded-xl border border-white/10 shrink-0">
+          <nav className="w-full md:w-auto grid grid-cols-2 sm:grid-cols-4 md:flex md:items-center gap-1 bg-white/[0.06] backdrop-blur-md p-1 rounded-xl border border-white/10 shrink-0">
             <button
               onClick={() => handleTabChange('results')}
               className={`px-2 py-1.5 sm:px-3.5 sm:py-2 text-[11px] sm:text-xs font-semibold rounded-lg transition-all duration-150 whitespace-nowrap shrink-0 flex items-center justify-center gap-1.5 min-h-[36px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F2C14E]/60 ${
@@ -368,6 +483,17 @@ export default function App() {
             >
               <Award className="w-3.5 h-3.5 text-[#F2C14E] shrink-0" />
               <span>Live Results</span>
+            </button>
+            <button
+              onClick={() => handleTabChange('allresults')}
+              className={`px-2 py-1.5 sm:px-3.5 sm:py-2 text-[11px] sm:text-xs font-semibold rounded-lg transition-all duration-150 whitespace-nowrap shrink-0 flex items-center justify-center gap-1.5 min-h-[36px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F2C14E]/60 ${
+                activeTab === 'allresults' 
+                  ? 'bg-white/20 text-white shadow-sm border border-white/25' 
+                  : 'text-slate-300 hover:text-white hover:bg-white/10 border border-transparent'
+              }`}
+            >
+              <LayoutGrid className="w-3.5 h-3.5 text-[#F2C14E] shrink-0" />
+              <span>All Results</span>
             </button>
             <button
               onClick={() => handleTabChange('postal')}
@@ -400,8 +526,35 @@ export default function App() {
 
       {/* Main Content Viewport */}
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 py-5 sm:p-6 md:p-8 relative z-10">
-        {activeTab === 'results' && <PublicResultsView meta={meta} seats={seats} candidates={candidates} publishedTallies={publishedTallies} liveTallies={liveTallies} voters={voters} />}
-        {activeTab === 'postal' && <PostalPortalView meta={meta} seats={seats} candidates={candidates} />}
+        {activeTab === 'results' && (
+          <PublicResultsView
+            meta={meta}
+            seats={seats}
+            candidates={candidates}
+            publishedTallies={publishedTallies}
+            liveTallies={liveTallies}
+            voters={voters}
+            onOpenAllResults={() => handleTabChange('allresults')}
+          />
+        )}
+        {activeTab === 'allresults' && (
+          <AllResultsView
+            meta={meta}
+            seats={seats}
+            candidates={candidates}
+            publishedTallies={publishedTallies}
+            voters={voters}
+            onBackToResults={() => handleTabChange('results')}
+          />
+        )}
+        {activeTab === 'postal' && (
+          <PostalPortalView
+            meta={meta}
+            seats={seats}
+            candidates={candidates}
+            onWatchLiveResults={() => handleTabChange('allresults')}
+          />
+        )}
         {activeTab === 'admin' && <AdminConsoleView meta={meta} seats={seats} candidates={candidates} voters={voters} boothSession={boothSession} liveTallies={liveTallies} publishedTallies={publishedTallies} />}
       </main>
 
@@ -432,13 +585,14 @@ export default function App() {
 // ==========================================
 // TAB 1: PUBLIC LIVE RESULTS DASHBOARD
 // ==========================================
-function PublicResultsView({ meta, seats, candidates, publishedTallies, liveTallies, voters }: {
+function PublicResultsView({ meta, seats, candidates, publishedTallies, liveTallies, voters, onOpenAllResults }: {
   meta: ElectionMeta;
   seats: Record<string, Seat>;
   candidates: Record<string, Candidate>;
   publishedTallies: Record<string, number>;
   liveTallies: Record<string, number>;
   voters: Record<string, Voter>;
+  onOpenAllResults: () => void;
 }) {
   const votersList = Object.values(voters);
   const totalRegistered = votersList.length;
@@ -461,7 +615,7 @@ function PublicResultsView({ meta, seats, candidates, publishedTallies, liveTall
     <div className="space-y-8">
       
       {/* Top Banner */}
-      <div className="backdrop-blur-md bg-white/10 rounded-2xl border border-white/20 p-6 shadow-2xl flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
+      <div className="backdrop-blur-md bg-white/[0.04] rounded-2xl border border-white/20 p-6 shadow-[0_8px_32px_0_rgba(0,0,0,0.36)] flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
         <div>
           <div className="flex items-center gap-3 mb-2">
             <span className={`inline-flex items-center px-3 py-1 rounded-full text-xs font-bold border ${
@@ -493,7 +647,7 @@ function PublicResultsView({ meta, seats, candidates, publishedTallies, liveTall
       </div>
 
       {/* 3-Vote Batch Tracker */}
-      <div className="backdrop-blur-md bg-black/40 text-white rounded-2xl p-6 border border-white/20 shadow-2xl relative overflow-hidden">
+      <div className="backdrop-blur-md bg-white/[0.04] text-white rounded-2xl p-6 border border-white/20 shadow-[0_8px_32px_0_rgba(0,0,0,0.36)] relative overflow-hidden">
         <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-6 relative z-10">
           <div className="space-y-1">
             <div className="flex items-center gap-2">
@@ -526,7 +680,7 @@ function PublicResultsView({ meta, seats, candidates, publishedTallies, liveTall
 
       {/* Turnout Channels */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        <div className="backdrop-blur-md bg-white/10 p-5 rounded-2xl border border-white/20 flex items-center justify-between shadow-xl">
+        <div className="backdrop-blur-md bg-white/[0.04] p-5 rounded-2xl border border-white/20 flex items-center justify-between shadow-[0_8px_32px_0_rgba(0,0,0,0.36)]">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-xl bg-emerald-500/20 text-emerald-300 flex items-center justify-center font-bold border border-emerald-500/30">
               EVM
@@ -539,7 +693,7 @@ function PublicResultsView({ meta, seats, candidates, publishedTallies, liveTall
           <span className="text-xs font-medium px-2.5 py-1 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">Online</span>
         </div>
 
-        <div className="backdrop-blur-md bg-white/10 p-5 rounded-2xl border border-white/20 flex items-center justify-between shadow-xl">
+        <div className="backdrop-blur-md bg-white/[0.04] p-5 rounded-2xl border border-white/20 flex items-center justify-between shadow-[0_8px_32px_0_rgba(0,0,0,0.36)]">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-xl bg-amber-500/20 text-amber-300 flex items-center justify-center font-bold border border-amber-500/30">
               PST
@@ -560,7 +714,7 @@ function PublicResultsView({ meta, seats, candidates, publishedTallies, liveTall
         </div>
 
         {sortedSeats.length === 0 ? (
-          <div className="backdrop-blur-xl bg-white/[0.07] rounded-3xl border border-white/20 p-8 text-center text-sm text-slate-300">
+          <div className="backdrop-blur-md bg-white/[0.04] rounded-3xl border border-white/20 p-8 text-center text-sm text-slate-300 shadow-[0_8px_32px_0_rgba(0,0,0,0.36)]">
             No seats configured.
           </div>
         ) : (() => {
@@ -568,87 +722,16 @@ function PublicResultsView({ meta, seats, candidates, publishedTallies, liveTall
           const primarySeat = sortedSeats[safeIdx];
           const secondarySeat = sortedSeats.length > 1 ? sortedSeats[(safeIdx + 1) % sortedSeats.length] : null;
 
-          const renderSeatCard = (seat: Seat) => {
-            const seatCandidates = Object.values(candidates).filter(c => c.seat_id === seat.id);
-            const seatTotalVotes = seatCandidates.reduce((sum, c) => sum + (publishedTallies[c.id] || 0), 0);
-            
-            let maxVotes = 1;
-            seatCandidates.forEach(c => {
-              const v = publishedTallies[c.id] || 0;
-              if (v > maxVotes) maxVotes = v;
-            });
-
-            const sorted = [...seatCandidates].sort((a, b) => (publishedTallies[b.id] || 0) - (publishedTallies[a.id] || 0));
-            // Podium order: 2nd on left, 1st in middle, 3rd on right, then others
-            let podiumList = sorted;
-            if (sorted.length >= 3) {
-              podiumList = [sorted[1], sorted[0], sorted[2], ...sorted.slice(3)];
-            } else if (sorted.length === 2) {
-              podiumList = [sorted[1], sorted[0]];
-            }
-
-            return (
-              <div key={seat.id} className="backdrop-blur-2xl bg-[#0C101A]/60 rounded-3xl border border-white/25 p-6 sm:p-8 shadow-[0_25px_60px_rgba(0,0,0,0.8)] relative overflow-hidden space-y-6 flex flex-col justify-between">
-                {/* Glowing ambient background blobs matching glassmorphism sample */}
-                <div className="absolute -top-16 -left-16 w-40 h-40 bg-[#C8372D]/25 rounded-full blur-3xl pointer-events-none" />
-                <div className="absolute -bottom-16 -right-16 w-40 h-40 bg-amber-500/20 rounded-full blur-3xl pointer-events-none" />
-
-                <div className="relative z-10">
-                  {/* Centered Seat Name */}
-                  <div className="text-center space-y-1.5 pb-4 border-b border-white/10">
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Seat {seat.order}</span>
-                    <h4 className="text-2xl font-bold font-editorial text-white tracking-tight">{seat.title}</h4>
-                    <p className="text-xs font-tabular text-amber-400 font-semibold">{seatTotalVotes} Total Votes</p>
-                  </div>
-
-                  {/* Vertical Bar Chart Race / Podium */}
-                  {seatCandidates.length === 0 ? (
-                    <p className="text-xs text-slate-400 text-center py-8">No candidates registered for this seat.</p>
-                  ) : (
-                    <div className="flex items-end justify-center gap-4 sm:gap-8 h-64 pt-12 pb-4 px-2 overflow-x-auto">
-                      {podiumList.map((cand) => {
-                        const votes = publishedTallies[cand.id] || 0;
-                        const isFirst = cand.id === sorted[0]?.id;
-                        const heightPx = Math.max(45, Math.round((votes / maxVotes) * 140));
-
-                        return (
-                          <div 
-                            key={cand.id} 
-                            onClick={() => setActiveCandidateModal({ cand, votes })}
-                            className="flex flex-col items-center shrink-0 cursor-pointer group"
-                          >
-                            {/* Profile Picture on Top of Bar */}
-                            <div className="mb-3 transition-transform group-hover:scale-110">
-                              <CandidateAvatar url={cand.profile_image_url} name={cand.name} size="sm" />
-                            </div>
-
-                            {/* Vertical Bar */}
-                            <div 
-                              className={`w-12 sm:w-14 rounded-t-2xl transition-all duration-700 flex flex-col items-center justify-start pt-2 relative shadow-2xl ${
-                                isFirst 
-                                  ? 'bg-gradient-to-t from-[#C8372D] via-rose-500 to-amber-400 shadow-[0_0_25px_rgba(200,55,45,0.6)] border-t-2 border-white/60' 
-                                  : 'bg-gradient-to-t from-slate-900 via-slate-800 to-slate-600 border-t border-white/20'
-                              }`}
-                              style={{ height: `${heightPx}px` }}
-                            >
-                              <span className="text-[11px] font-tabular font-bold text-white drop-shadow-md">
-                                {votes}
-                              </span>
-                            </div>
-
-                            {/* Ballot Number at Bottom of Bar */}
-                            <div className="mt-2.5 px-2.5 py-0.5 rounded-xl bg-black/60 backdrop-blur-md border border-white/20 text-xs font-tabular font-bold text-[#F2C14E] shadow-md">
-                              #{cand.button_no}
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-              </div>
-            );
-          };
+          const renderSeatCard = (seat: Seat) => (
+            <SeatBarChartCard
+              key={seat.id}
+              seat={seat}
+              candidates={candidates}
+              publishedTallies={publishedTallies}
+              totalRegisteredVoters={totalRegistered}
+              onSelectCandidate={(cand, votes) => setActiveCandidateModal({ cand, votes })}
+            />
+          );
 
           return (
             <div className="space-y-6">
@@ -662,7 +745,7 @@ function PublicResultsView({ meta, seats, candidates, publishedTallies, liveTall
               </div>
 
               {/* Seat Navigation Pills at Bottom */}
-              <div className="backdrop-blur-2xl bg-[#0C101A]/60 rounded-3xl border border-white/25 p-4 sm:p-5 shadow-[0_25px_60px_rgba(0,0,0,0.8)] relative overflow-hidden flex flex-col sm:flex-row items-center justify-between gap-4">
+              <div className="backdrop-blur-md bg-white/[0.04] rounded-3xl border border-white/20 p-4 sm:p-5 shadow-[0_8px_32px_0_rgba(0,0,0,0.36)] relative overflow-hidden flex flex-col sm:flex-row items-center justify-between gap-4">
                 <div className="absolute -top-12 -right-12 w-32 h-32 bg-amber-500/15 rounded-full blur-2xl pointer-events-none" />
                 <button
                   type="button"
@@ -704,6 +787,19 @@ function PublicResultsView({ meta, seats, candidates, publishedTallies, liveTall
             </div>
           );
         })()}
+
+        {/* Navigate to Dedicated All-Results 3x3 Page */}
+        <div className="flex justify-center pt-2">
+          <button
+            type="button"
+            onClick={onOpenAllResults}
+            className="px-6 py-3.5 rounded-2xl bg-gradient-to-r from-[#C8372D] via-rose-500 to-[#E87A3E] text-white text-xs sm:text-sm font-semibold shadow-[0_12px_36px_rgba(200,55,45,0.35)] hover:brightness-110 transition-all flex items-center gap-2.5 cursor-pointer border border-white/20"
+          >
+            <LayoutGrid className="w-4 h-4" />
+            <span>View All Seat Results (3×3 Grid)</span>
+            <ArrowRight className="w-4 h-4" />
+          </button>
+        </div>
       </div>
 
       {/* Candidate Voting Card Modal (matching attached mockup image) */}
@@ -758,12 +854,152 @@ function PublicResultsView({ meta, seats, candidates, publishedTallies, liveTall
 }
 
 // ==========================================
-// TAB 2: ABROAD POSTAL BALLOT PORTAL
+// DEDICATED ROUTE: ALL LIVE RESULTS (3x3 GRID)
 // ==========================================
-function PostalPortalView({ meta, seats, candidates }: {
+function AllResultsView({ meta, seats, candidates, publishedTallies, voters, onBackToResults }: {
   meta: ElectionMeta;
   seats: Record<string, Seat>;
   candidates: Record<string, Candidate>;
+  publishedTallies: Record<string, number>;
+  voters: Record<string, Voter>;
+  onBackToResults: () => void;
+}) {
+  const votersList = Object.values(voters);
+  const totalRegistered = votersList.length;
+  const totalVoted = votersList.filter(v => v.has_voted).length;
+  const turnoutPct = totalRegistered > 0 ? ((totalVoted / totalRegistered) * 100).toFixed(1) : '0';
+  const sortedSeats = Object.values(seats).sort((a, b) => a.order - b.order);
+  const [activeCandidateModal, setActiveCandidateModal] = useState<{ cand: Candidate; votes: number } | null>(null);
+
+  return (
+    <div className="space-y-6">
+      {/* Header Summary Strip */}
+      <div className="backdrop-blur-md bg-white/[0.04] rounded-2xl border border-white/20 p-5 sm:p-6 shadow-[0_8px_32px_0_rgba(0,0,0,0.36)] flex flex-col lg:flex-row items-start lg:items-center justify-between gap-5">
+        <div className="space-y-2">
+          <div className="flex flex-wrap items-center gap-3">
+            <span className={`inline-flex items-center px-3 py-1 rounded-full text-xs font-bold border ${
+              meta.status === 'OPEN' ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30' : 'bg-rose-500/20 text-rose-300 border-rose-500/30'
+            }`}>
+              <span className={`w-2 h-2 rounded-full mr-2 ${meta.status === 'OPEN' ? 'bg-emerald-400' : 'bg-rose-400 animate-pulse'}`} />
+              ELECTION {meta.status}
+            </span>
+            <span className="text-xs font-tabular text-slate-400">
+              {sortedSeats.length} Seats · Linear scale ({totalRegistered} voters)
+            </span>
+          </div>
+          <h2 className="text-2xl sm:text-3xl font-bold font-editorial text-white tracking-tight">
+            All Live Seat Results
+          </h2>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-3 w-full lg:w-auto justify-between lg:justify-end">
+          <div className="flex items-center gap-4 bg-black/25 backdrop-blur-md px-4 py-3 rounded-xl border border-white/10">
+            <div>
+              <p className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider">Ballots</p>
+              <p className="text-xl font-bold font-tabular text-white">{meta.total_ballots_cast}</p>
+            </div>
+            <div className="h-7 w-px bg-white/10" />
+            <div>
+              <p className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider">Turnout</p>
+              <p className="text-xl font-bold font-tabular text-emerald-400">{turnoutPct}%</p>
+            </div>
+            <div className="h-7 w-px bg-white/10" />
+            <div>
+              <p className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider">Voted</p>
+              <p className="text-xl font-bold font-tabular text-white">{totalVoted}/{totalRegistered}</p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={onBackToResults}
+            className="px-4 py-3 rounded-xl border border-white/20 bg-white/[0.06] hover:bg-white/15 text-xs font-semibold text-white transition-all flex items-center gap-2 cursor-pointer"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            <span>Back to Live Results</span>
+          </button>
+        </div>
+      </div>
+
+      {/* 3x3 Seat Results Grid (Reusing SeatBarChartCard) */}
+      {sortedSeats.length === 0 ? (
+        <div className="backdrop-blur-md bg-white/[0.04] rounded-3xl border border-white/20 p-10 text-center text-sm text-slate-300 shadow-[0_8px_32px_0_rgba(0,0,0,0.36)]">
+          No seats configured.
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5 sm:gap-6">
+          {sortedSeats.map((seat) => (
+            <SeatBarChartCard
+              key={seat.id}
+              seat={seat}
+              candidates={candidates}
+              publishedTallies={publishedTallies}
+              totalRegisteredVoters={totalRegistered}
+              onSelectCandidate={(cand, votes) => setActiveCandidateModal({ cand, votes })}
+              compact
+            />
+          ))}
+        </div>
+      )}
+
+      {/* Candidate Detail Modal */}
+      {activeCandidateModal && (
+        <div className="fixed inset-0 bg-black/80 backdrop-blur-md z-50 flex items-center justify-center p-4">
+          <div className="backdrop-blur-xl bg-[#141821]/95 rounded-3xl border border-white/20 max-w-sm w-full p-6 sm:p-8 shadow-[0_25px_60px_rgba(0,0,0,0.8)] relative text-white space-y-6">
+            <button
+              onClick={() => setActiveCandidateModal(null)}
+              className="absolute top-4 right-4 w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 border border-white/20 flex items-center justify-center text-slate-300 hover:text-white transition-all cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div>
+              <span className="inline-block px-3 py-1 rounded-xl bg-black/60 backdrop-blur-md border border-white/20 text-xs font-tabular font-bold text-[#F2C14E] shadow-md">
+                Ballot #{activeCandidateModal.cand.button_no}
+              </span>
+            </div>
+
+            <div className="flex justify-center pt-2">
+              <CandidateAvatar url={activeCandidateModal.cand.profile_image_url} name={activeCandidateModal.cand.name} size="lg" />
+            </div>
+
+            <div className="text-center space-y-2">
+              <h3 className="text-xl sm:text-2xl font-bold font-editorial text-white tracking-tight">
+                {activeCandidateModal.cand.name}
+              </h3>
+              {activeCandidateModal.cand.manifesto && (
+                <p className="text-xs text-slate-300 leading-relaxed max-w-xs mx-auto">
+                  {activeCandidateModal.cand.manifesto}
+                </p>
+              )}
+              <div className="pt-2">
+                <span className="inline-block px-3 py-1 rounded-xl bg-[#C8372D]/20 border border-[#C8372D]/40 text-xs font-tabular font-bold text-rose-300">
+                  {activeCandidateModal.votes} Total Votes Recorded
+                </span>
+              </div>
+            </div>
+
+            <button
+              onClick={() => setActiveCandidateModal(null)}
+              className="w-full py-3 bg-white text-black text-xs font-semibold rounded-xl hover:bg-slate-200 transition-colors shadow-lg cursor-pointer"
+            >
+              Close Card
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ==========================================
+// TAB 2: ABROAD POSTAL BALLOT PORTAL
+// ==========================================
+function PostalPortalView({ meta, seats, candidates, onWatchLiveResults }: {
+  meta: ElectionMeta;
+  seats: Record<string, Seat>;
+  candidates: Record<string, Candidate>;
+  onWatchLiveResults: () => void;
 }) {
   const [step, setStep] = useState<'login' | 'ballot' | 'review' | 'receipt'>('login');
   const [voterIdInput, setVoterIdInput] = useState<string>('');
@@ -773,17 +1009,24 @@ function PostalPortalView({ meta, seats, candidates }: {
   const [selections, setSelections] = useState<Record<string, string>>({});
   const [postalSeatIndex, setPostalSeatIndex] = useState<number>(0);
   const [confirmationHash, setConfirmationHash] = useState<string>('');
+  const [returningPhotocardVoter, setReturningPhotocardVoter] = useState<Voter | null>(null);
 
   const sortedSeats = Object.values(seats).sort((a, b) => a.order - b.order);
+
+  useEffect(() => {
+    if (!returningPhotocardVoter) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setReturningPhotocardVoter(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [returningPhotocardVoter]);
 
   const handleLogin = (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg('');
-
-    if (meta.status !== 'OPEN') {
-      setErrorMsg('Election is closed.');
-      return;
-    }
 
     const voters = getVoters();
     const voter = voters[voterIdInput.trim()];
@@ -796,12 +1039,21 @@ function PostalPortalView({ meta, seats, candidates }: {
       setErrorMsg('Voter is In-Person EVM. Cannot vote via postal portal.');
       return;
     }
-    if (voter.has_voted) {
-      setErrorMsg('Voter has already cast ballot.');
-      return;
-    }
     if (voter.pin !== pinInput.trim()) {
       setErrorMsg('Incorrect Secret PIN.');
+      return;
+    }
+
+    // Returning voter who already cast their ballot: show their Vote Casted photocard popup
+    // (works even if polls are now closed so they can always re-download it later).
+    if (voter.has_voted) {
+      setReturningPhotocardVoter(voter);
+      setPinInput('');
+      return;
+    }
+
+    if (meta.status !== 'OPEN') {
+      setErrorMsg('Election is closed.');
       return;
     }
 
@@ -826,7 +1078,7 @@ function PostalPortalView({ meta, seats, candidates }: {
   return (
     <div className="max-w-3xl mx-auto space-y-8">
       {step === 'login' && (
-        <div className="backdrop-blur-md bg-white/10 rounded-2xl border border-white/20 p-8 shadow-2xl">
+        <div className="backdrop-blur-md bg-white/[0.04] rounded-2xl border border-white/20 p-8 shadow-[0_8px_32px_0_rgba(0,0,0,0.36)]">
           <div className="text-center max-w-md mx-auto mb-8">
             <div className="w-12 h-12 bg-amber-500/20 text-amber-300 rounded-xl flex items-center justify-center mx-auto mb-3 border border-amber-500/30">
               <Globe className="w-6 h-6" />
@@ -884,27 +1136,41 @@ function PostalPortalView({ meta, seats, candidates }: {
 
       {step === 'ballot' && currentVoter && (
         <div className="space-y-6">
-          <div className="backdrop-blur-md bg-white/10 rounded-2xl border border-white/20 p-5 sm:p-6 shadow-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div className="space-y-1.5 min-w-0">
-              <span className="text-[11px] font-semibold text-[#F2C14E] tracking-wide uppercase">Voter Details</span>
-              <h3 className="text-lg sm:text-xl font-bold font-editorial text-white truncate">{currentVoter.name}</h3>
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-300">
-                <span className="font-tabular text-white font-semibold">ID: {currentVoter.id}</span>
-                <span aria-hidden="true" className="text-white/30">·</span>
-                <span className="inline-flex items-center gap-1.5">
-                  <MapPin className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-                  <span>{currentVoter.voter_country || 'Country not provided'}</span>
-                </span>
-                <span aria-hidden="true" className="text-white/30">·</span>
-                <span className="inline-flex items-center gap-1.5 font-tabular">
-                  <Phone className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
-                  <span>{currentVoter.voter_contact || 'Contact not provided'}</span>
-                </span>
+          <div className="backdrop-blur-md bg-white/[0.04] rounded-2xl border border-white/15 p-5 sm:p-6 shadow-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex items-center gap-4 min-w-0">
+              <VoterAvatar voter={currentVoter} size="md" />
+              <div className="space-y-1 min-w-0">
+                <h3 className="text-lg sm:text-xl font-bold font-editorial text-white truncate leading-tight">
+                  {currentVoter.name}
+                </h3>
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-300">
+                  <span className="font-tabular text-white font-semibold">ID: {currentVoter.id}</span>
+                  <span aria-hidden="true" className="text-white/30">·</span>
+                  <span className="inline-flex items-center gap-1.5 text-slate-200">
+                    <MapPin className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                    <span>{currentVoter.voter_country || 'Country not provided'}</span>
+                    <span className="text-sm ml-0.5" title={currentVoter.voter_country || 'Bangladesh'}>
+                      {getCountryFlagEmoji(currentVoter.voter_country)}
+                    </span>
+                  </span>
+                  {currentVoter.voter_contact && (
+                    <>
+                      <span aria-hidden="true" className="text-white/30">·</span>
+                      <span className="inline-flex items-center gap-1.5 font-tabular text-slate-200">
+                        <Phone className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
+                        <span>{currentVoter.voter_contact}</span>
+                      </span>
+                    </>
+                  )}
+                </div>
               </div>
             </div>
-            <span className="self-start sm:self-center px-3 py-1 bg-amber-500/20 text-amber-300 text-xs font-bold rounded-full border border-amber-500/30 whitespace-nowrap shrink-0">
-              Postal Channel
-            </span>
+
+            <div className="text-left sm:text-right shrink-0 border-t sm:border-t-0 sm:border-l border-white/10 pt-3 sm:pt-0 sm:pl-4">
+              <span className="text-[11px] sm:text-xs font-bold text-[#F2C14E] tracking-wider uppercase block">
+                Voter Details
+              </span>
+            </div>
           </div>
 
           <SectionSeatBallot
@@ -921,7 +1187,7 @@ function PostalPortalView({ meta, seats, candidates }: {
       )}
 
       {step === 'review' && currentVoter && (
-        <div className="backdrop-blur-md bg-white/10 rounded-2xl border border-white/20 p-8 shadow-2xl space-y-6">
+        <div className="backdrop-blur-md bg-white/[0.04] rounded-2xl border border-white/20 p-8 shadow-[0_8px_32px_0_rgba(0,0,0,0.36)] space-y-6">
           <h3 className="text-xl font-bold font-editorial text-white border-b border-white/10 pb-4">Final Ballot Review</h3>
 
           <div className="space-y-3">
@@ -947,29 +1213,68 @@ function PostalPortalView({ meta, seats, candidates }: {
       )}
 
       {step === 'receipt' && currentVoter && (
-        <div className="backdrop-blur-md bg-white/10 rounded-2xl border border-white/20 p-8 shadow-2xl space-y-6 text-center max-w-lg mx-auto">
-          <div className="w-16 h-16 bg-emerald-500/20 text-emerald-300 rounded-full flex items-center justify-center mx-auto border border-emerald-500/30">
-            <CheckCircle2 className="w-8 h-8" />
+        <div className="backdrop-blur-md bg-white/[0.04] rounded-3xl border border-white/20 p-5 sm:p-8 shadow-[0_8px_32px_0_rgba(0,0,0,0.36)] max-w-xl mx-auto space-y-5">
+          <div className="text-center space-y-1">
+            <h3 className="text-2xl font-bold font-editorial text-white">Ballot Successfully Cast</h3>
+            <p className="text-xs text-slate-300">Download your official square photocard to share on social media.</p>
           </div>
 
-          <h3 className="text-2xl font-bold font-editorial text-white">Ballot Successfully Cast</h3>
+          <VoteCastedPhotocard
+            voter={currentVoter}
+            countryFlag={getCountryFlagEmoji(currentVoter.voter_country)}
+            onWatchLiveResults={() => {
+              setStep('login');
+              setCurrentVoter(null);
+              setSelections({});
+              onWatchLiveResults();
+            }}
+          />
 
-          <div className="p-6 bg-black/40 rounded-xl border border-white/10 text-left space-y-3">
-            <div className="flex justify-between text-xs">
-              <span className="text-slate-400">Voter ID:</span>
-              <span className="font-tabular font-bold text-white">{currentVoter.id}</span>
-            </div>
-            <div className="flex justify-between text-xs">
-              <span className="text-slate-400">Confirmation Hash:</span>
-              <span className="font-tabular font-bold text-[#F2C14E]">{confirmationHash}</span>
-            </div>
-          </div>
+          {confirmationHash && (
+            <p className="text-center text-[11px] text-slate-400 font-tabular">
+              Receipt Ref: <span className="text-slate-200 font-semibold">{confirmationHash}</span>
+            </p>
+          )}
+        </div>
+      )}
 
-          <div className="flex justify-center gap-3 pt-4">
-            <button onClick={() => window.print()} className="px-5 py-2.5 bg-white text-black text-xs font-semibold rounded-xl hover:bg-slate-200 flex items-center gap-2 shadow-lg">
-              <Printer className="w-4 h-4" /> Print
+      {/* Returning Voter Re-Download Photocard Popup Modal */}
+      {returningPhotocardVoter && (
+        <div
+          className="fixed inset-0 bg-black/80 backdrop-blur-md z-50 flex items-center justify-center p-4 overflow-y-auto"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) {
+              setReturningPhotocardVoter(null);
+            }
+          }}
+        >
+          <div className="backdrop-blur-xl bg-[#0F141E]/95 rounded-3xl border border-white/20 max-w-lg w-full p-5 sm:p-7 shadow-[0_25px_70px_rgba(0,0,0,0.85)] relative my-auto space-y-4">
+            <button
+              type="button"
+              onClick={() => setReturningPhotocardVoter(null)}
+              aria-label="Close photocard popup"
+              className="absolute top-4 right-4 w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 border border-white/20 flex items-center justify-center text-slate-300 hover:text-white transition-all cursor-pointer z-20"
+            >
+              <X className="w-4 h-4" />
             </button>
-            <button onClick={() => { setStep('login'); setCurrentVoter(null); setSelections({}); }} className="px-5 py-2.5 border border-white/20 text-xs font-semibold text-white rounded-xl hover:bg-white/10">Exit</button>
+
+            <div className="text-center pr-8 pl-8 space-y-1">
+              <h3 className="text-xl sm:text-2xl font-bold font-editorial text-white">
+                Your Vote Casted Card
+              </h3>
+              <p className="text-xs text-slate-300">
+                Your ballot is already recorded. Download your card or watch live results below.
+              </p>
+            </div>
+
+            <VoteCastedPhotocard
+              voter={returningPhotocardVoter}
+              countryFlag={getCountryFlagEmoji(returningPhotocardVoter.voter_country)}
+              onWatchLiveResults={() => {
+                setReturningPhotocardVoter(null);
+                onWatchLiveResults();
+              }}
+            />
           </div>
         </div>
       )}
@@ -1055,6 +1360,7 @@ function AdminConsoleView({ meta, seats, candidates, voters, boothSession }: {
   const [voterCountry, setVoterCountry] = useState<string>('');
   const [voterContact, setVoterContact] = useState<string>('');
   const [voterPin, setVoterPin] = useState<string>('');
+  const [voterPrUrl, setVoterPrUrl] = useState<string>('');
 
   // Registry Multi-Filter State
   const [voterSearch, setVoterSearch] = useState<string>('');
@@ -1069,6 +1375,7 @@ function AdminConsoleView({ meta, seats, candidates, voters, boothSession }: {
   const [modalCountry, setModalCountry] = useState<string>('');
   const [modalContact, setModalContact] = useState<string>('');
   const [modalPin, setModalPin] = useState<string>('');
+  const [modalPrUrl, setModalPrUrl] = useState<string>('');
 
   const openEditModal = (v: Voter) => {
     setEditingModalVoter(v);
@@ -1077,6 +1384,7 @@ function AdminConsoleView({ meta, seats, candidates, voters, boothSession }: {
     setModalCountry(v.voter_country || '');
     setModalContact(v.voter_contact || '');
     setModalPin(v.pin);
+    setModalPrUrl(v.pr_url || '');
   };
 
   // Seat Form State (CRUD)
@@ -1198,6 +1506,7 @@ function AdminConsoleView({ meta, seats, candidates, voters, boothSession }: {
 
     const trimmedCountry = modalIsPostal ? modalCountry.trim() : '';
     const trimmedContact = modalIsPostal ? modalContact.trim() : '';
+    const trimmedPrUrl = modalPrUrl.trim();
 
     updateVoterRecord({
       ...editingModalVoter,
@@ -1206,6 +1515,7 @@ function AdminConsoleView({ meta, seats, candidates, voters, boothSession }: {
       pin: trimmedPin,
       voter_country: trimmedCountry || undefined,
       voter_contact: trimmedContact || undefined,
+      pr_url: trimmedPrUrl || undefined,
     });
 
     setToastMsg({ text: `Voter "${trimmedName}" updated.`, tone: 'success' });
@@ -1233,6 +1543,7 @@ function AdminConsoleView({ meta, seats, candidates, voters, boothSession }: {
 
     const trimmedCountry = voterIsPostal ? voterCountry.trim() : '';
     const trimmedContact = voterIsPostal ? voterContact.trim() : '';
+    const trimmedPrUrl = voterPrUrl.trim();
 
     addVoterRecord({
       id: trimmedId,
@@ -1242,6 +1553,7 @@ function AdminConsoleView({ meta, seats, candidates, voters, boothSession }: {
       has_voted: false,
       ...(trimmedCountry ? { voter_country: trimmedCountry } : {}),
       ...(trimmedContact ? { voter_contact: trimmedContact } : {}),
+      ...(trimmedPrUrl ? { pr_url: trimmedPrUrl } : {}),
     });
     setToastMsg({ text: `Voter "${trimmedName}" added to registry.`, tone: 'success' });
     setVoterId('');
@@ -1249,6 +1561,7 @@ function AdminConsoleView({ meta, seats, candidates, voters, boothSession }: {
     setVoterCountry('');
     setVoterContact('');
     setVoterPin('');
+    setVoterPrUrl('');
   };
 
   const handleSaveSeat = (e: React.FormEvent) => {
@@ -1295,7 +1608,7 @@ function AdminConsoleView({ meta, seats, candidates, voters, boothSession }: {
 
   if (!isAdminAuth) {
     return (
-      <div className="max-w-md mx-auto backdrop-blur-md bg-white/10 rounded-2xl border border-white/20 p-8 shadow-2xl text-center space-y-6 my-12">
+      <div className="max-w-md mx-auto backdrop-blur-md bg-white/[0.04] rounded-2xl border border-white/20 p-8 shadow-[0_8px_32px_0_rgba(0,0,0,0.36)] text-center space-y-6 my-12">
         <div className="w-14 h-14 bg-emerald-500/20 text-emerald-300 rounded-2xl flex items-center justify-center mx-auto border border-emerald-500/30">
           {authMode === 'login' ? <Lock className="w-7 h-7" /> : <Key className="w-7 h-7" />}
         </div>
@@ -1453,7 +1766,7 @@ function AdminConsoleView({ meta, seats, candidates, voters, boothSession }: {
     <div className="space-y-6">
       
       {/* Admin Header & Sub-Nav */}
-      <div className="backdrop-blur-md bg-white/10 rounded-2xl border border-white/20 p-6 shadow-2xl flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+      <div className="backdrop-blur-md bg-white/[0.04] rounded-2xl border border-white/20 p-6 shadow-[0_8px_32px_0_rgba(0,0,0,0.36)] flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
         <div>
           <h2 className="text-xl font-bold font-editorial text-white">Presiding Officer Console</h2>
           <div className="flex items-center gap-2 mt-1">
@@ -1475,7 +1788,7 @@ function AdminConsoleView({ meta, seats, candidates, voters, boothSession }: {
       {/* Sub-Tab 1: EVM Booth */}
       {adminTab === 'evm' && (
         <div className="space-y-6">
-          <div className="backdrop-blur-md bg-white/10 rounded-2xl border border-white/20 p-6 shadow-2xl space-y-4">
+          <div className="backdrop-blur-md bg-white/[0.04] rounded-2xl border border-white/20 p-6 shadow-[0_8px_32px_0_rgba(0,0,0,0.36)] space-y-4">
             <h3 className="font-bold text-base font-editorial text-white">ESP8266 EVM Booth Terminal</h3>
 
             {pendingInPersonVoters.length === 0 ? (
@@ -1507,7 +1820,7 @@ function AdminConsoleView({ meta, seats, candidates, voters, boothSession }: {
           </div>
 
           {showSimulateDrawer && (
-            <div className="backdrop-blur-md bg-black/80 text-white rounded-3xl p-6 border border-white/20 shadow-2xl space-y-6">
+            <div className="backdrop-blur-md bg-white/[0.04] text-white rounded-3xl p-6 border border-white/20 shadow-[0_8px_32px_0_rgba(0,0,0,0.36)] space-y-6">
               <div className="flex items-center justify-between border-b border-white/10 pb-4">
                 <h4 className="font-bold text-lg flex items-center gap-2"><Terminal className="w-5 h-5 text-amber-400" /> EVM Simulator</h4>
                 <button type="button" onClick={() => setShowSimulateDrawer(false)} className="text-slate-400 hover:text-white">Close</button>
@@ -1536,7 +1849,7 @@ function AdminConsoleView({ meta, seats, candidates, voters, boothSession }: {
       {/* Sub-Tab 2: Voter Registry (WITH AUTO-GENERATOR & FULL CRUD) */}
       {adminTab === 'registry' && (
         <div className="space-y-6">
-          <div className="backdrop-blur-md bg-white/10 rounded-2xl border border-white/20 p-6 shadow-2xl space-y-4">
+          <div className="backdrop-blur-md bg-white/[0.04] rounded-2xl border border-white/20 p-6 shadow-[0_8px_32px_0_rgba(0,0,0,0.36)] space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-white/10 pb-3">
               <div>
                 <h3 className="font-bold text-base font-editorial text-white">
@@ -1597,21 +1910,14 @@ function AdminConsoleView({ meta, seats, candidates, voters, boothSession }: {
               </div>
               <div>
                 <label className="block text-[10px] font-semibold text-slate-400 uppercase mb-1">Secret PIN</label>
-                <div className="flex gap-2">
-                  <input 
-                    type="text"
-                    value={voterPin}
-                    onChange={e => setVoterPin(e.target.value)}
-                    placeholder="PIN"
-                    required
-                    className="w-full px-3.5 py-2.5 bg-black/40 border border-white/20 rounded-xl text-xs text-white font-tabular focus:border-amber-400 focus:outline-none"
-                  />
-                  {!voterIsPostal && (
-                    <button type="submit" className="px-5 py-2.5 bg-white text-black text-xs font-semibold rounded-xl hover:bg-slate-200 shrink-0 shadow-lg active:scale-95 transition-transform">
-                      Add
-                    </button>
-                  )}
-                </div>
+                <input
+                  type="text"
+                  value={voterPin}
+                  onChange={e => setVoterPin(e.target.value)}
+                  placeholder="PIN"
+                  required
+                  className="w-full px-3.5 py-2.5 bg-black/40 border border-white/20 rounded-xl text-xs text-white font-tabular focus:border-amber-400 focus:outline-none"
+                />
               </div>
 
               {voterIsPostal && (
@@ -1629,27 +1935,46 @@ function AdminConsoleView({ meta, seats, candidates, voters, boothSession }: {
                   </div>
                   <div className="sm:col-span-1 lg:col-span-3">
                     <label className="block text-[10px] font-semibold text-slate-400 uppercase mb-1">Voter Contact (WhatsApp with Country Code)</label>
-                    <div className="flex gap-2">
-                      <input
-                        type="tel"
-                        value={voterContact}
-                        onChange={e => setVoterContact(e.target.value)}
-                        placeholder="+44 7700 900123"
-                        required
-                        className="w-full px-3.5 py-2.5 bg-black/40 border border-white/20 rounded-xl text-xs text-white font-tabular focus:border-amber-400 focus:outline-none"
-                      />
-                      <button type="submit" className="px-5 py-2.5 bg-white text-black text-xs font-semibold rounded-xl hover:bg-slate-200 shrink-0 shadow-lg active:scale-95 transition-transform">
-                        Add
-                      </button>
-                    </div>
+                    <input
+                      type="tel"
+                      value={voterContact}
+                      onChange={e => setVoterContact(e.target.value)}
+                      placeholder="+44 7700 900123"
+                      required
+                      className="w-full px-3.5 py-2.5 bg-black/40 border border-white/20 rounded-xl text-xs text-white font-tabular focus:border-amber-400 focus:outline-none"
+                    />
                   </div>
                 </>
               )}
+
+              <div className="sm:col-span-2 lg:col-span-4">
+                <label className="block text-[10px] font-semibold text-slate-400 uppercase mb-1">
+                  Profile Photo URL (Google Drive Public Link or Direct Image URL - Optional)
+                </label>
+                <div className="flex gap-2">
+                  <input
+                    type="url"
+                    value={voterPrUrl}
+                    onChange={e => setVoterPrUrl(e.target.value)}
+                    placeholder="https://drive.google.com/file/d/... or direct image URL"
+                    className="w-full px-3.5 py-2.5 bg-black/40 border border-white/20 rounded-xl text-xs text-white placeholder-slate-500 focus:border-amber-400 focus:outline-none"
+                  />
+                  <button
+                    type="submit"
+                    className="px-6 py-2.5 bg-white text-black text-xs font-semibold rounded-xl hover:bg-slate-200 shrink-0 shadow-lg active:scale-95 transition-transform"
+                  >
+                    Add Voter
+                  </button>
+                </div>
+                <p className="text-[10px] text-slate-400 mt-1">
+                  Google Drive links (sharing link / thumbnail) are automatically detected and converted to high-resolution voter profile pictures.
+                </p>
+              </div>
             </form>
           </div>
 
           {/* Voters Table with Multi-Facet Filters */}
-          <div className="backdrop-blur-md bg-white/10 rounded-2xl border border-white/20 overflow-hidden shadow-2xl">
+          <div className="backdrop-blur-md bg-white/[0.04] rounded-2xl border border-white/20 overflow-hidden shadow-[0_8px_32px_0_rgba(0,0,0,0.36)]">
             {/* Header & Filter Controls Toolbar */}
             <div className="p-4 bg-black/30 border-b border-white/10 space-y-3">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
@@ -1791,7 +2116,12 @@ function AdminConsoleView({ meta, seats, candidates, voters, boothSession }: {
                       return (
                         <tr key={v.id} className="hover:bg-white/5 transition-colors">
                           <td className="p-3.5 font-tabular font-bold text-white whitespace-nowrap">{v.id}</td>
-                          <td className="p-3.5 font-semibold text-white">{v.name}</td>
+                          <td className="p-3.5">
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <VoterAvatar voter={v} size="sm" />
+                              <span className="font-semibold text-white truncate">{v.name}</span>
+                            </div>
+                          </td>
                           <td className="p-3.5 whitespace-nowrap">
                             <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${v.is_postal ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30' : 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'}`}>
                               {v.is_postal ? 'Abroad Postal' : 'In-Person EVM'}
@@ -1803,6 +2133,9 @@ function AdminConsoleView({ meta, seats, candidates, voters, boothSession }: {
                                 <p className="text-white font-medium flex items-center gap-1">
                                   <MapPin className="w-3 h-3 text-amber-400 shrink-0" />
                                   <span>{v.voter_country || '—'}</span>
+                                  <span className="text-xs ml-0.5" title={v.voter_country || 'Bangladesh'}>
+                                    {getCountryFlagEmoji(v.voter_country)}
+                                  </span>
                                 </p>
                                 <p className="text-[11px] font-tabular text-slate-400 flex items-center gap-1">
                                   <Phone className="w-3 h-3 text-slate-500 shrink-0" />
@@ -1920,7 +2253,7 @@ function AdminConsoleView({ meta, seats, candidates, voters, boothSession }: {
       {adminTab === 'manager' && (
         <div className="space-y-6">
           {/* Seats CRUD */}
-          <div className="backdrop-blur-md bg-white/10 rounded-2xl border border-white/20 p-6 shadow-2xl space-y-4">
+          <div className="backdrop-blur-md bg-white/[0.04] rounded-2xl border border-white/20 p-6 shadow-[0_8px_32px_0_rgba(0,0,0,0.36)] space-y-4">
             <h3 className="font-bold text-base font-editorial text-white">{editingSeatId ? 'Edit Seat' : 'Add Executive Seat'}</h3>
             <form onSubmit={handleSaveSeat} className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div>
@@ -1990,7 +2323,7 @@ function AdminConsoleView({ meta, seats, candidates, voters, boothSession }: {
           </div>
 
           {/* Candidates CRUD */}
-          <div className="backdrop-blur-md bg-white/10 rounded-2xl border border-white/20 p-6 shadow-2xl space-y-4">
+          <div className="backdrop-blur-md bg-white/[0.04] rounded-2xl border border-white/20 p-6 shadow-[0_8px_32px_0_rgba(0,0,0,0.36)] space-y-4">
             <h3 className="font-bold text-base font-editorial text-white">{editingCandId ? 'Edit Candidate' : 'Add Candidate'}</h3>
             <form onSubmit={handleSaveCandidate} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
               <div>
@@ -2103,7 +2436,7 @@ function AdminConsoleView({ meta, seats, candidates, voters, boothSession }: {
 
       {/* Sub-Tab 4: Election Controls */}
       {adminTab === 'controls' && (
-        <div className="backdrop-blur-md bg-white/10 rounded-2xl border border-white/20 p-6 shadow-2xl space-y-6">
+        <div className="backdrop-blur-md bg-white/[0.04] rounded-2xl border border-white/20 p-6 shadow-[0_8px_32px_0_rgba(0,0,0,0.36)] space-y-6">
           <h3 className="font-bold text-base font-editorial text-white">Election Lifecycle Controls</h3>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div className="p-5 rounded-xl border border-white/10 bg-black/30 space-y-3">
@@ -2388,6 +2721,32 @@ function AdminConsoleView({ meta, seats, candidates, voters, boothSession }: {
                 </select>
               </div>
 
+              <div>
+                <label className="block text-[10px] font-semibold text-slate-400 uppercase mb-1">
+                  Profile Photo URL (Google Drive Public Link or Direct Image URL)
+                </label>
+                <div className="flex items-center gap-3">
+                  <VoterAvatar
+                    voter={{
+                      ...editingModalVoter,
+                      name: modalName || editingModalVoter.name,
+                      pr_url: modalPrUrl.trim() || undefined,
+                    }}
+                    size="sm"
+                  />
+                  <input
+                    type="url"
+                    value={modalPrUrl}
+                    onChange={e => setModalPrUrl(e.target.value)}
+                    placeholder="https://drive.google.com/file/d/... or direct image URL"
+                    className="w-full px-3.5 py-2.5 bg-black/40 border border-white/20 rounded-xl text-xs text-white placeholder-slate-500 focus:border-amber-400 focus:outline-none"
+                  />
+                </div>
+                <p className="text-[10px] text-slate-400 mt-1">
+                  Stored as <span className="font-mono text-slate-300">pr_url</span> in the voter database record. Leave blank to show initials.
+                </p>
+              </div>
+
               {modalIsPostal && (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 p-3.5 rounded-2xl bg-white/5 border border-white/10">
                   <div>
@@ -2552,7 +2911,7 @@ function FirebaseConfigModal({ config, onClose, onSave }: {
 
   return (
     <div className="fixed inset-0 bg-black/70 backdrop-blur-md z-50 flex items-center justify-center p-4">
-      <div className="backdrop-blur-xl bg-slate-900/90 rounded-2xl border border-white/20 max-w-md w-full p-6 shadow-2xl space-y-6 text-white">
+      <div className="backdrop-blur-xl bg-white/[0.06] rounded-2xl border border-white/20 max-w-md w-full p-6 shadow-[0_8px_32px_0_rgba(0,0,0,0.5)] space-y-6 text-white">
         <div className="flex items-center justify-between border-b border-white/10 pb-3">
           <h3 className="font-bold text-lg font-editorial">Firebase RTDB Settings</h3>
           <button onClick={onClose} className="text-slate-400 hover:text-white"><X className="w-5 h-5" /></button>
