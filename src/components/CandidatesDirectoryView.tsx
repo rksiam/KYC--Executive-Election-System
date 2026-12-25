@@ -121,7 +121,7 @@ export default function CandidatesDirectoryView({
       <div className="backdrop-blur-md bg-white/[0.04] rounded-2xl border border-white/15 px-5 py-4 sm:px-6 sm:py-5 flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-xl sm:text-2xl font-bold font-editorial text-white tracking-tight">
-            All Candidates
+            সকল প্রার্থীগণ
           </h2>
           <p className="text-xs text-slate-400 mt-0.5">
             Tap any candidate to read full details, or tap their photo to view it full screen.

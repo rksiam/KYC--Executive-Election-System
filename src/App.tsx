@@ -1189,7 +1189,7 @@ function PostalPortalView({ meta, seats, candidates, onWatchLiveResults }: {
                 type="text" 
                 value={voterIdInput}
                 onChange={e => setVoterIdInput(e.target.value)}
-                placeholder="KYC-201"
+                placeholder="KYCEC101"
                 required
                 className="w-full px-4 py-3 bg-black/40 border border-white/20 rounded-xl text-sm text-white focus:outline-none focus:border-white"
               />
@@ -1216,10 +1216,6 @@ function PostalPortalView({ meta, seats, candidates, onWatchLiveResults }: {
               <ArrowRight className="w-4 h-4" />
             </button>
           </form>
-
-          <div className="mt-8 pt-6 border-t border-white/10 text-center text-xs text-slate-400">
-            <p>Demo Postal Voters: <span className="font-tabular text-white font-bold">KYC-201</span> (PIN: 889900) or <span className="font-tabular text-white font-bold">KYC-203</span> (PIN: 445566)</p>
-          </div>
         </div>
       )}
 
