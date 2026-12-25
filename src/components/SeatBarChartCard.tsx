@@ -68,6 +68,7 @@ export interface SeatBarChartCardProps {
   totalRegisteredVoters: number;
   onSelectCandidate: (cand: Candidate, votes: number) => void;
   compact?: boolean;
+  floating?: boolean;
 }
 
 export default function SeatBarChartCard({
@@ -77,6 +78,7 @@ export default function SeatBarChartCard({
   totalRegisteredVoters,
   onSelectCandidate,
   compact = false,
+  floating = false,
 }: SeatBarChartCardProps) {
   const seatCandidates = Object.values(candidates).filter(
     (c) => c.seat_id === seat.id
@@ -106,13 +108,17 @@ export default function SeatBarChartCard({
 
   return (
     <div
-      className={`backdrop-blur-md bg-white/[0.04] rounded-3xl border border-white/20 ${
+      className={`${
+        floating
+          ? 'bg-transparent border-0 shadow-none backdrop-blur-none'
+          : 'backdrop-blur-md bg-white/[0.04] border border-white/20 shadow-[0_8px_32px_0_rgba(0,0,0,0.36)]'
+      } rounded-3xl ${
         compact ? 'p-4 sm:p-5 space-y-4' : 'p-6 sm:p-8 space-y-6'
-      } shadow-[0_8px_32px_0_rgba(0,0,0,0.36)] relative overflow-hidden flex flex-col justify-between h-full`}
+      } relative overflow-visible flex flex-col justify-between h-full`}
     >
-      {/* Glowing ambient background blobs matching glassmorphism aesthetic */}
-      <div className="absolute -top-16 -left-16 w-40 h-40 bg-[#C8372D]/25 rounded-full blur-3xl pointer-events-none" />
-      <div className="absolute -bottom-16 -right-16 w-40 h-40 bg-amber-500/20 rounded-full blur-3xl pointer-events-none" />
+      {/* Soft ambient background halos floating directly over particles */}
+      <div className={`absolute -top-10 -left-10 w-40 h-40 bg-[#C8372D]/20 rounded-full blur-3xl pointer-events-none ${floating ? 'opacity-65' : ''}`} />
+      <div className={`absolute -bottom-10 -right-10 w-40 h-40 bg-amber-500/15 rounded-full blur-3xl pointer-events-none ${floating ? 'opacity-65' : ''}`} />
 
       <div className="relative z-10 flex flex-col h-full">
         {/* Centered Seat Name */}

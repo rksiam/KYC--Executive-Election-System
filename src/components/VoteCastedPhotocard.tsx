@@ -1,22 +1,96 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Award, Check, Download, Loader2 } from 'lucide-react';
 import type { Voter } from '../services/firebase';
 
 const CLUB_LOGO_PRIMARY = '/assets/aistudio/KYC_logo_5f1c0457.jpg';
 const CLUB_LOGO_FALLBACK = '/public/assets/aistudio/KYC_logo_5f1c0457.jpg';
 
-function normalizePhotocardDriveUrl(url?: string, size = 800): string | undefined {
-  if (!url) return undefined;
+export function getCountryIsoCode(country?: string): string {
+  if (!country) return 'bd';
+  const c = country.trim().toLowerCase();
+  if (c.includes('uganda')) return 'ug';
+  if (c.includes('united kingdom') || c === 'uk' || c.includes('britain') || c.includes('england') || c.includes('scotland') || c.includes('wales')) return 'gb';
+  if (c.includes('united states') || c === 'usa' || c === 'us' || c.includes('america')) return 'us';
+  if (c.includes('united arab emirates') || c === 'uae' || c.includes('dubai') || c.includes('abu dhabi')) return 'ae';
+  if (c.includes('saudi')) return 'sa';
+  if (c.includes('singapore')) return 'sg';
+  if (c.includes('canada')) return 'ca';
+  if (c.includes('qatar')) return 'qa';
+  if (c.includes('oman')) return 'om';
+  if (c.includes('kuwait')) return 'kw';
+  if (c.includes('bahrain')) return 'bh';
+  if (c.includes('malaysia')) return 'my';
+  if (c.includes('italy') || c.includes('italia')) return 'it';
+  if (c.includes('australia')) return 'au';
+  if (c.includes('new zealand')) return 'nz';
+  if (c.includes('germany') || c.includes('deutschland')) return 'de';
+  if (c.includes('france')) return 'fr';
+  if (c.includes('spain')) return 'es';
+  if (c.includes('portugal')) return 'pt';
+  if (c.includes('netherlands') || c.includes('holland')) return 'nl';
+  if (c.includes('belgium')) return 'be';
+  if (c.includes('austria')) return 'at';
+  if (c.includes('switzerland')) return 'ch';
+  if (c.includes('sweden')) return 'se';
+  if (c.includes('norway')) return 'no';
+  if (c.includes('finland')) return 'fi';
+  if (c.includes('denmark')) return 'dk';
+  if (c.includes('ireland')) return 'ie';
+  if (c.includes('poland')) return 'pl';
+  if (c.includes('greece')) return 'gr';
+  if (c.includes('japan')) return 'jp';
+  if (c.includes('south korea') || c.includes('korea')) return 'kr';
+  if (c.includes('china')) return 'cn';
+  if (c.includes('india')) return 'in';
+  if (c.includes('pakistan')) return 'pk';
+  if (c.includes('maldives')) return 'mv';
+  if (c.includes('thailand')) return 'th';
+  if (c.includes('indonesia')) return 'id';
+  if (c.includes('south africa')) return 'za';
+  if (c.includes('kenya')) return 'ke';
+  if (c.includes('nigeria')) return 'ng';
+  if (c.includes('egypt')) return 'eg';
+  if (c.includes('turkey') || c.includes('turkiye')) return 'tr';
+  if (c.includes('russia')) return 'ru';
+  if (c.includes('brazil')) return 'br';
+  if (c.includes('bangladesh')) return 'bd';
+  return 'bd';
+}
+
+function extractDriveFileId(url: string): string | null {
+  const match =
+    url.match(/drive\.google\.com\/file\/d\/([a-zA-Z0-9_-]+)/) ||
+    url.match(/drive\.google\.com\/open\?id=([a-zA-Z0-9_-]+)/) ||
+    url.match(/drive\.google\.com\/uc\?(?:[^&]*&)*id=([a-zA-Z0-9_-]+)/) ||
+    url.match(/drive\.google\.com\/thumbnail\?(?:[^&]*&)*id=([a-zA-Z0-9_-]+)/) ||
+    url.match(/lh3\.googleusercontent\.com\/d\/([a-zA-Z0-9_-]+)/);
+  return match ? match[1] : null;
+}
+
+/**
+ * Returns an ordered list of image URLs to try for both preview and Canvas export.
+ * Direct Google Drive URLs come first, followed by CORS-safe public image proxy fallbacks
+ * so static hosts like Cloudflare Pages can export crisp 1080x1080 PNGs cleanly.
+ */
+function buildPhotoCandidateUrls(url?: string, size = 800): string[] {
+  if (!url) return [];
   const trimmed = url.trim();
-  if (!trimmed) return undefined;
-  const fileIdMatch =
-    trimmed.match(/drive\.google\.com\/file\/d\/([a-zA-Z0-9_-]+)/) ||
-    trimmed.match(/drive\.google\.com\/open\?id=([a-zA-Z0-9_-]+)/) ||
-    trimmed.match(/drive\.google\.com\/uc\?(?:[^&]*&)*id=([a-zA-Z0-9_-]+)/);
-  if (fileIdMatch && fileIdMatch[1]) {
-    return `https://drive.google.com/thumbnail?id=${fileIdMatch[1]}&sz=w${size}`;
+  if (!trimmed) return [];
+
+  const fileId = extractDriveFileId(trimmed);
+  if (fileId) {
+    const lh3 = `https://lh3.googleusercontent.com/d/${fileId}=w${size}`;
+    const thumb = `https://drive.google.com/thumbnail?id=${fileId}&sz=w${size}`;
+    const uc = `https://drive.google.com/uc?export=view&id=${fileId}`;
+    const weservLh3 = `https://images.weserv.nl/?url=${encodeURIComponent(lh3)}&w=${size}&h=${size}&fit=cover&output=png`;
+    const weservThumb = `https://images.weserv.nl/?url=${encodeURIComponent(thumb)}&w=${size}&h=${size}&fit=cover&output=png`;
+    const wsrvUc = `https://wsrv.nl/?url=${encodeURIComponent(uc)}&w=${size}&h=${size}&fit=cover&output=png`;
+    return [lh3, thumb, weservLh3, weservThumb, wsrvUc];
   }
-  return trimmed;
+
+  const weservDirect = `https://images.weserv.nl/?url=${encodeURIComponent(trimmed)}&w=${size}&h=${size}&fit=cover&output=png`;
+  const wsrvDirect = `https://wsrv.nl/?url=${encodeURIComponent(trimmed)}&w=${size}&h=${size}&fit=cover&output=png`;
+  return [trimmed, weservDirect, wsrvDirect];
 }
 
 function getInitials(name: string): string {
@@ -41,6 +115,62 @@ function loadImage(src: string, crossOrigin?: 'anonymous'): Promise<HTMLImageEle
     img.onerror = () => reject(new Error(`Failed to load ${src}`));
     img.src = src;
   });
+}
+
+/**
+ * Loads a remote image in a CORS-safe manner suitable for Canvas PNG export.
+ * Tries fetch()->Blob->ObjectURL first (guarantees zero canvas taint), then falls
+ * back to Image(crossOrigin='anonymous') verified on a disposable 1x1 probe canvas.
+ */
+async function loadCorsSafeImage(urls: string[]): Promise<{ img: HTMLImageElement; cleanup?: () => void } | null> {
+  for (const url of urls) {
+    // 1. Try fetch as CORS blob -> object URL (cleanest, never taints canvas)
+    try {
+      const controller = new AbortController();
+      const timeout = window.setTimeout(() => controller.abort(), 7000);
+      const res = await fetch(url, {
+        mode: 'cors',
+        credentials: 'omit',
+        referrerPolicy: 'no-referrer',
+        signal: controller.signal,
+      });
+      window.clearTimeout(timeout);
+      if (res.ok) {
+        const blob = await res.blob();
+        if (blob.type.startsWith('image/') && blob.size > 200) {
+          const objUrl = URL.createObjectURL(blob);
+          try {
+            const img = await loadImage(objUrl);
+            return {
+              img,
+              cleanup: () => URL.revokeObjectURL(objUrl),
+            };
+          } catch {
+            URL.revokeObjectURL(objUrl);
+          }
+        }
+      }
+    } catch {
+      // fall through to direct Image probe
+    }
+
+    // 2. Fallback: Image with crossOrigin='anonymous' + disposable 1x1 probe check
+    try {
+      const img = await loadImage(url, 'anonymous');
+      const probe = document.createElement('canvas');
+      probe.width = 1;
+      probe.height = 1;
+      const pCtx = probe.getContext('2d');
+      if (pCtx) {
+        pCtx.drawImage(img, 0, 0, 1, 1);
+        pCtx.getImageData(0, 0, 1, 1);
+      }
+      return { img };
+    } catch {
+      // try next URL candidate
+    }
+  }
+  return null;
 }
 
 function drawCoverImageInCircle(
@@ -124,6 +254,26 @@ function drawMonogramMedallion(
   ctx.restore();
 }
 
+/** Crisp vector Bangladesh flag fallback drawn natively on Canvas (never renders ASCII letters). */
+function drawBangladeshFlagFallback(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number
+) {
+  ctx.save();
+  drawRoundedRectPath(ctx, x, y, w, h, 4);
+  ctx.clip();
+  ctx.fillStyle = '#006A4E';
+  ctx.fillRect(x, y, w, h);
+  ctx.fillStyle = '#F42A41';
+  ctx.beginPath();
+  ctx.arc(x + w * 0.45, y + h * 0.5, h * 0.32, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
 function drawVoteCastedSeal(
   ctx: CanvasRenderingContext2D,
   cx: number,
@@ -134,7 +284,6 @@ function drawVoteCastedSeal(
   ctx.translate(cx, cy);
   ctx.rotate((-11 * Math.PI) / 180);
 
-  // Soft outer drop shadow & ambient emerald-gold glow
   ctx.save();
   ctx.shadowColor = 'rgba(0, 0, 0, 0.72)';
   ctx.shadowBlur = 32;
@@ -145,7 +294,6 @@ function drawVoteCastedSeal(
   ctx.fill();
   ctx.restore();
 
-  // Deep radial stamp background
   const sealBg = ctx.createRadialGradient(-20, -28, 10, 0, 0, outerR);
   sealBg.addColorStop(0, '#123829');
   sealBg.addColorStop(0.65, '#0B1D1B');
@@ -155,7 +303,6 @@ function drawVoteCastedSeal(
   ctx.fillStyle = sealBg;
   ctx.fill();
 
-  // Outer metallic gold-emerald ring
   const ringGrad = ctx.createLinearGradient(-outerR, -outerR, outerR, outerR);
   ringGrad.addColorStop(0, '#F7DC88');
   ringGrad.addColorStop(0.45, '#3B8E55');
@@ -166,7 +313,6 @@ function drawVoteCastedSeal(
   ctx.arc(0, 0, outerR - 3, 0, Math.PI * 2);
   ctx.stroke();
 
-  // Inner dashed official ink ring
   ctx.save();
   ctx.setLineDash([7, 6]);
   ctx.lineWidth = 2.2;
@@ -176,14 +322,12 @@ function drawVoteCastedSeal(
   ctx.stroke();
   ctx.restore();
 
-  // Crisp inner ring
   ctx.lineWidth = 1.2;
   ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)';
   ctx.beginPath();
   ctx.arc(0, 0, outerR - 23, 0, Math.PI * 2);
   ctx.stroke();
 
-  // Subtle decorative stars top & bottom
   ctx.fillStyle = '#F2C14E';
   ctx.font = '700 18px "Plus Jakarta Sans", system-ui, sans-serif';
   ctx.textAlign = 'center';
@@ -191,7 +335,6 @@ function drawVoteCastedSeal(
   ctx.fillText('★  ★  ★', 0, -outerR + 40);
   ctx.fillText('OFFICIAL', 0, outerR - 41);
 
-  // Checkmark stroke above text
   ctx.save();
   ctx.strokeStyle = '#6EE7B7';
   ctx.lineWidth = 4.5;
@@ -204,7 +347,6 @@ function drawVoteCastedSeal(
   ctx.stroke();
   ctx.restore();
 
-  // Main stacked seal words
   ctx.fillStyle = '#FFFFFF';
   ctx.font = '700 31px "Lora", Georgia, serif';
   ctx.fillText('VOTE', 0, 5);
@@ -235,8 +377,7 @@ function wrapLines(
       lines.push(current);
       current = words[i];
       if (lines.length === maxLines - 1) {
-        const rest = words.slice(i).join(' ');
-        current = rest;
+        current = words.slice(i).join(' ');
         break;
       }
     }
@@ -248,13 +389,13 @@ function wrapLines(
 async function generatePhotocardPngBlob(
   voter: Voter,
   countryLabel: string,
-  countryFlag: string
+  isoCode: string
 ): Promise<Blob> {
   if (typeof document !== 'undefined' && document.fonts?.ready) {
     try {
       await document.fonts.ready;
     } catch {
-      // Continue with fallback fonts if font loading fails
+      // ignore font loading errors
     }
   }
 
@@ -294,7 +435,7 @@ async function generatePhotocardPngBlob(
   ctx.fillStyle = glowEmerald;
   ctx.fillRect(0, 0, SIZE, SIZE);
 
-  // 3. Deterministic Subtle Starfield Specks
+  // 3. Deterministic Starfield Specks
   let seed = 20201225;
   const rand = () => {
     seed = (seed * 1664525 + 1013904223) % 4294967296;
@@ -331,7 +472,6 @@ async function generatePhotocardPngBlob(
   ctx.strokeStyle = 'rgba(255, 255, 255, 0.18)';
   ctx.stroke();
 
-  // Clip 5-color ribbon inside outer card radius
   ctx.save();
   drawRoundedRectPath(ctx, pad, pad, panelSize, panelSize, 38);
   ctx.clip();
@@ -343,31 +483,25 @@ async function generatePhotocardPngBlob(
   });
   ctx.restore();
 
-  // Inner Hairline Gold-Tinted Editorial Frame
   drawRoundedRectPath(ctx, pad + 20, pad + 24, panelSize - 40, panelSize - 44, 24);
   ctx.lineWidth = 1;
   ctx.strokeStyle = 'rgba(242, 193, 78, 0.18)';
   ctx.stroke();
 
-  // Delicate Corner Registration Marks
   const t = 18;
   const m = pad + 34;
   ctx.strokeStyle = 'rgba(242, 193, 78, 0.55)';
   ctx.lineWidth = 2;
-  // top-left
   ctx.beginPath();
   ctx.moveTo(m, m + t);
   ctx.lineTo(m, m);
   ctx.lineTo(m + t, m);
-  // top-right
   ctx.moveTo(SIZE - m - t, m);
   ctx.lineTo(SIZE - m, m);
   ctx.lineTo(SIZE - m, m + t);
-  // bottom-left
   ctx.moveTo(m, SIZE - m - t);
   ctx.lineTo(m, SIZE - m);
   ctx.lineTo(m + t, SIZE - m);
-  // bottom-right
   ctx.moveTo(SIZE - m - t, SIZE - m);
   ctx.lineTo(SIZE - m, SIZE - m);
   ctx.lineTo(SIZE - m, SIZE - m - t);
@@ -411,7 +545,6 @@ async function generatePhotocardPngBlob(
   ctx.font = '600 15px "JetBrains Mono", monospace';
   ctx.fillText('EST. 2020  ·  EXECUTIVE ELECTION', logoX + logoBox + 22, logoY + 67);
 
-  // Subtle decorative horizontal divider below header
   const headerLineY = 224;
   const headerLineGrad = ctx.createLinearGradient(104, headerLineY, SIZE - 104, headerLineY);
   headerLineGrad.addColorStop(0, 'rgba(242, 193, 78, 0.35)');
@@ -429,7 +562,6 @@ async function generatePhotocardPngBlob(
   const cy = 446;
   const photoR = 166;
 
-  // Wide subtle outer compass ring
   ctx.save();
   ctx.beginPath();
   ctx.arc(cx, cy, photoR + 34, 0, Math.PI * 2);
@@ -439,7 +571,6 @@ async function generatePhotocardPngBlob(
   ctx.stroke();
   ctx.restore();
 
-  // Soft portrait halo glow
   const portraitGlow = ctx.createRadialGradient(cx, cy, photoR - 10, cx, cy, photoR + 68);
   portraitGlow.addColorStop(0, 'rgba(242, 193, 78, 0.28)');
   portraitGlow.addColorStop(0.5, 'rgba(200, 55, 45, 0.15)');
@@ -449,7 +580,6 @@ async function generatePhotocardPngBlob(
   ctx.arc(cx, cy, photoR + 68, 0, Math.PI * 2);
   ctx.fill();
 
-  // Gradient metallic ring
   const frameGrad = ctx.createLinearGradient(
     cx - photoR,
     cy - photoR,
@@ -464,44 +594,28 @@ async function generatePhotocardPngBlob(
   ctx.fillStyle = frameGrad;
   ctx.fill();
 
-  // Dark matte spacer ring
   ctx.beginPath();
   ctx.arc(cx, cy, photoR + 5, 0, Math.PI * 2);
   ctx.fillStyle = '#090D16';
   ctx.fill();
 
-  // Load voter portrait safely with CORS -> verify on a disposable canvas so main canvas is never tainted
-  let drewPhoto = false;
-  const candidatePhotoUrl = normalizePhotocardDriveUrl(voter.pr_url, 800);
-  if (candidatePhotoUrl) {
-    try {
-      const voterImg = await loadImage(candidatePhotoUrl, 'anonymous');
-      const probeCanvas = document.createElement('canvas');
-      probeCanvas.width = 1;
-      probeCanvas.height = 1;
-      const probeCtx = probeCanvas.getContext('2d');
-      if (probeCtx) {
-        probeCtx.drawImage(voterImg, 0, 0, 1, 1);
-        probeCtx.getImageData(0, 0, 1, 1);
-      }
-      drawCoverImageInCircle(ctx, voterImg, cx, cy, photoR);
-      drewPhoto = true;
-    } catch {
-      drewPhoto = false;
-    }
-  }
-  if (!drewPhoto) {
+  // Fetch voter photo via direct Drive URLs + public CORS proxy fallbacks
+  const photoCandidates = buildPhotoCandidateUrls(voter.pr_url, 800);
+  const loadedPhoto = photoCandidates.length > 0 ? await loadCorsSafeImage(photoCandidates) : null;
+  if (loadedPhoto) {
+    drawCoverImageInCircle(ctx, loadedPhoto.img, cx, cy, photoR);
+    loadedPhoto.cleanup?.();
+  } else {
     drawMonogramMedallion(ctx, cx, cy, photoR, getInitials(voter.name));
   }
 
-  // Subtle inner glass rim over portrait
   ctx.beginPath();
   ctx.arc(cx, cy, photoR, 0, Math.PI * 2);
   ctx.lineWidth = 2;
   ctx.strokeStyle = 'rgba(255, 255, 255, 0.25)';
   ctx.stroke();
 
-  // 7. Official Tilted "VOTE CASTED" Seal overlapping lower-right portrait rim
+  // 7. Official Tilted "VOTE CASTED" Seal
   drawVoteCastedSeal(ctx, cx + 148, cy + 126, 98);
 
   // 8. Voter Name (Auto-sized Editorial Typography)
@@ -528,12 +642,15 @@ async function generatePhotocardPngBlob(
     ctx.fillText(line, cx, nameStartY + idx * (nameFontSize * 1.15));
   });
 
-  // 9. Country + Flag Capsule
+  // 9. Country + Real Crisp Flag PNG Capsule (never renders broken emoji letters)
   const countryY = nameLines.length === 1 ? 810 : 836;
-  const countryText = `${countryLabel}  ${countryFlag}`;
+  const flagW = 36;
+  const flagH = 24;
+  const gap = 14;
   ctx.font = '600 28px "Plus Jakarta Sans", system-ui, sans-serif';
-  const textW = ctx.measureText(countryText).width;
-  const pillW = Math.min(820, Math.max(240, textW + 76));
+  const textW = ctx.measureText(countryLabel).width;
+  const contentW = textW + gap + flagW;
+  const pillW = Math.min(820, Math.max(240, contentW + 68));
   const pillH = 58;
   const pillX = cx - pillW / 2;
   const pillY = countryY - 38;
@@ -546,10 +663,34 @@ async function generatePhotocardPngBlob(
   ctx.strokeStyle = 'rgba(242, 193, 78, 0.35)';
   ctx.stroke();
 
+  const contentStartX = cx - contentW / 2;
   ctx.fillStyle = '#F8FAFC';
-  ctx.textAlign = 'center';
+  ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
-  ctx.fillText(countryText, cx, pillY + pillH / 2 + 1);
+  ctx.fillText(countryLabel, contentStartX, pillY + pillH / 2 + 1);
+
+  const flagX = contentStartX + textW + gap;
+  const flagY = pillY + (pillH - flagH) / 2;
+
+  const flagLoaded = await loadCorsSafeImage([
+    `https://flagcdn.com/w80/${isoCode}.png`,
+    `https://flagcdn.com/w80/bd.png`,
+  ]);
+  if (flagLoaded) {
+    ctx.save();
+    drawRoundedRectPath(ctx, flagX, flagY, flagW, flagH, 4);
+    ctx.clip();
+    ctx.drawImage(flagLoaded.img, flagX, flagY, flagW, flagH);
+    ctx.restore();
+    flagLoaded.cleanup?.();
+  } else {
+    drawBangladeshFlagFallback(ctx, flagX, flagY, flagW, flagH);
+  }
+
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.25)';
+  ctx.lineWidth = 1;
+  drawRoundedRectPath(ctx, flagX, flagY, flagW, flagH, 4);
+  ctx.stroke();
   ctx.restore();
 
   // 10. Editorial Bottom Rule & Commission Attribution
@@ -566,7 +707,6 @@ async function generatePhotocardPngBlob(
   ctx.lineTo(SIZE - 140, footY);
   ctx.stroke();
 
-  // Tiny center diamond on divider
   ctx.save();
   ctx.translate(cx, footY);
   ctx.rotate(Math.PI / 4);
@@ -608,24 +748,30 @@ export interface VoteCastedPhotocardProps {
 
 export default function VoteCastedPhotocard({
   voter,
-  countryFlag,
   onWatchLiveResults,
   eyebrowLabel,
 }: VoteCastedPhotocardProps) {
-  const [imgError, setImgError] = useState(false);
+  const photoUrls = useMemo(() => buildPhotoCandidateUrls(voter.pr_url, 800), [voter.pr_url]);
+  const [photoAttemptIdx, setPhotoAttemptIdx] = useState<number>(0);
   const [logoSrc, setLogoSrc] = useState(CLUB_LOGO_PRIMARY);
+  const [flagError, setFlagError] = useState(false);
   const [downloadState, setDownloadState] = useState<
     'idle' | 'generating' | 'done' | 'error'
   >('idle');
   const [downloadError, setDownloadError] = useState<string>('');
 
-  const resolvedPhotoUrl = normalizePhotocardDriveUrl(voter.pr_url, 800);
   const countryLabel = voter.voter_country?.trim() || 'Bangladesh';
+  const isoCode = getCountryIsoCode(voter.voter_country);
   const initials = getInitials(voter.name);
+  const activePreviewPhotoUrl = photoUrls[photoAttemptIdx] || null;
 
   useEffect(() => {
-    setImgError(false);
+    setPhotoAttemptIdx(0);
   }, [voter.pr_url]);
+
+  useEffect(() => {
+    setFlagError(false);
+  }, [isoCode]);
 
   const handleDownload = async () => {
     setDownloadState('generating');
@@ -634,7 +780,7 @@ export default function VoteCastedPhotocard({
       const blob = await generatePhotocardPngBlob(
         voter,
         countryLabel,
-        countryFlag
+        isoCode
       );
       const url = URL.createObjectURL(blob);
       const safeId = (voter.id || 'voter').replace(/[^a-zA-Z0-9_-]/g, '');
@@ -663,12 +809,10 @@ export default function VoteCastedPhotocard({
 
       {/* Square 1:1 Editorial Social Media Photocard Preview */}
       <div className="relative aspect-square w-full rounded-[26px] p-[3%] bg-gradient-to-br from-[#070A12] via-[#0D1422] to-[#060A13] border border-white/20 shadow-[0_24px_70px_rgba(0,0,0,0.75)] overflow-hidden select-none">
-        {/* Ambient Radial Aurora Glows */}
         <div className="absolute -top-[12%] -left-[12%] w-[65%] h-[65%] rounded-full bg-[#C8372D]/25 blur-3xl pointer-events-none" />
         <div className="absolute -bottom-[14%] -right-[10%] w-[62%] h-[62%] rounded-full bg-[#F2C14E]/20 blur-3xl pointer-events-none" />
         <div className="absolute top-[38%] right-[14%] w-[42%] h-[42%] rounded-full bg-[#3B8E55]/15 blur-3xl pointer-events-none" />
 
-        {/* Subtle Starfield Dots */}
         <div
           className="absolute inset-0 pointer-events-none opacity-65"
           style={{
@@ -677,9 +821,7 @@ export default function VoteCastedPhotocard({
           }}
         />
 
-        {/* Inner Glass Frame + 5-Color Top Ribbon */}
         <div className="relative h-full w-full rounded-[20px] bg-white/[0.035] border border-white/15 overflow-hidden flex flex-col justify-between">
-          {/* Signature 5-Color Strip */}
           <div className="h-[4px] w-full flex shrink-0">
             <div className="bg-[#C8372D] flex-1" />
             <div className="bg-[#3B8E55] flex-1" />
@@ -688,7 +830,6 @@ export default function VoteCastedPhotocard({
             <div className="bg-[#94A3B8] flex-1" />
           </div>
 
-          {/* Inner Hairline Gold Border + Corner Ticks */}
           <div className="pointer-events-none absolute inset-[2.6%] rounded-[14px] border border-[#F2C14E]/20" />
           <div className="pointer-events-none absolute top-[4.4%] left-[4.4%] w-3 h-3 border-t-2 border-l-2 border-[#F2C14E]/55" />
           <div className="pointer-events-none absolute top-[4.4%] right-[4.4%] w-3 h-3 border-t-2 border-r-2 border-[#F2C14E]/55" />
@@ -722,18 +863,16 @@ export default function VoteCastedPhotocard({
           {/* Centerpiece Portrait + Official Overlapping "VOTE CASTED" Seal */}
           <div className="relative z-10 flex-1 flex flex-col items-center justify-center px-[6%] py-[2%]">
             <div className="relative w-[42%] max-w-[178px] aspect-square flex items-center justify-center">
-              {/* Outer Dashed Ring */}
               <div className="absolute -inset-[12%] rounded-full border border-dashed border-white/15 pointer-events-none" />
-              {/* Gradient Metallic Halo */}
               <div className="absolute -inset-[4%] rounded-full bg-gradient-to-br from-[#F7DC88] via-[#C8372D] to-[#3B8E55] p-[3px] shadow-[0_0_40px_rgba(242,193,78,0.25)]">
                 <div className="w-full h-full rounded-full bg-[#090D16] p-[3px]">
                   <div className="w-full h-full rounded-full overflow-hidden border border-white/25 flex items-center justify-center bg-gradient-to-br from-[#3D2228] via-[#1D1824] to-[#0A0E17]">
-                    {resolvedPhotoUrl && !imgError ? (
+                    {activePreviewPhotoUrl ? (
                       <img
-                        src={resolvedPhotoUrl}
+                        src={activePreviewPhotoUrl}
                         alt={voter.name}
                         referrerPolicy="no-referrer"
-                        onError={() => setImgError(true)}
+                        onError={() => setPhotoAttemptIdx((prev) => prev + 1)}
                         className="w-full h-full object-cover"
                       />
                     ) : (
@@ -745,7 +884,6 @@ export default function VoteCastedPhotocard({
                 </div>
               </div>
 
-              {/* Official Tilted "VOTE CASTED" Stamp Seal */}
               <div
                 className="absolute -bottom-[12%] -right-[24%] w-[52%] aspect-square rounded-full -rotate-12 bg-gradient-to-br from-[#123829] via-[#0B1D1B] to-[#070F12] border-[2.5px] border-[#F2C14E]/80 shadow-[0_12px_28px_rgba(0,0,0,0.85)] flex items-center justify-center p-[5px]"
                 aria-label="Vote Casted Seal"
@@ -768,7 +906,7 @@ export default function VoteCastedPhotocard({
               </div>
             </div>
 
-            {/* Voter Name & Country Flag */}
+            {/* Voter Name & Crisp Country Flag Capsule */}
             <div className="mt-[9%] text-center w-full space-y-2">
               <h3 className="font-editorial font-bold text-xl sm:text-2xl text-white leading-tight tracking-tight break-words line-clamp-2 px-2">
                 {voter.name}
@@ -776,14 +914,25 @@ export default function VoteCastedPhotocard({
 
               <div className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-white/[0.08] border border-[#F2C14E]/35 text-xs sm:text-sm font-semibold text-slate-100 max-w-full">
                 <span className="truncate">{countryLabel}</span>
-                <span className="text-base leading-none shrink-0" aria-hidden="true">
-                  {countryFlag}
-                </span>
+                {!flagError ? (
+                  <img
+                    src={`https://flagcdn.com/w40/${isoCode}.png`}
+                    alt={`${countryLabel} flag`}
+                    onError={() => setFlagError(true)}
+                    className="w-5 h-3.5 rounded-[2px] object-cover border border-white/25 shrink-0"
+                  />
+                ) : (
+                  <span
+                    className="inline-block w-5 h-3.5 rounded-[2px] bg-[#006A4E] relative overflow-hidden border border-white/25 shrink-0"
+                    aria-label="Bangladesh flag"
+                  >
+                    <span className="block w-2 h-2 rounded-full bg-[#F42A41] absolute top-1/2 left-[45%] -translate-x-1/2 -translate-y-1/2" />
+                  </span>
+                )}
               </div>
             </div>
           </div>
 
-          {/* Editorial Footer Divider */}
           <div className="relative z-10 px-[8%] pb-[5%] pt-[2%] text-center space-y-2">
             <div className="relative flex items-center justify-center">
               <div className="h-px w-full bg-gradient-to-r from-transparent via-[#F2C14E]/45 to-transparent" />
@@ -800,7 +949,6 @@ export default function VoteCastedPhotocard({
         <p className="text-center text-xs text-rose-300">{downloadError}</p>
       )}
 
-      {/* Action Buttons: Download + Watch Live Results */}
       <div className="grid grid-cols-2 gap-3">
         <button
           type="button"
