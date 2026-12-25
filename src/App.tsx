@@ -50,15 +50,24 @@ function buildWhatsAppInviteUrl(voter: Voter): string | null {
     ? `${window.location.origin}/postalballot`
     : 'https://executive-election-kyc.pages.dev/postalballot';
   const message = [
-    `As-salamu-alaikum ${voter.name},`,
-    `I hope this message finds you well, This is me Siam. Inviting you to cast your vote through postal Ballot`,
-    `To select your favourite Executives of Kalaigobindapur Youth Club`,
+    `আসসালামুয়ালাইকুম সম্মানিত ভোটার, কালাইগোবিন্দপুর ইউথ ক্লাব কর্তৃক আয়োজিত "কার্যনির্বাহী পর্ষদ নির্বাচন ২০২৭" এ নিম্নবর্ণিত নির্দেশনা অনুসরণ করে আপনার মূল্যবান ভোটাধিকার প্রয়োগ করুন। `,
     ``,
-    `Portal Link: https://executive-election-kyc.pages.dev/postalportal`,
-    `Voting ID: ${voter.id}`,
-    `Secret PIN: ${voter.pin}`,
+    `ভোট প্রদানের নির্দেশনা:`,
+    `১. নিচের লিংকে প্রবেশ করুন।`,
+    `২. আপনার Voter ID ও PIN প্রদান করুন।`,
+    `৩. পছন্দের প্রার্থীকে ভোট দিয়ে ভোট প্রদান সম্পন্ন করুন।`,
+    `4. ভোট প্রদান শেষে প্রাপ্ত ফটোকার্ডটি শেয়ার করার মাধ্যমে অন্যকে ভোটপ্রদানে উদ্বুদ্ধ করুন।`,
     ``,
-    `Open the link directly to cast your postal ballot with your Voting ID and Secret PIN.`,
+    `🔗 ভোট প্রদানের লিংক: https://executive-election-kyc.pages.dev/postalportal`,
+    ``,
+    `🆔 Voter ID: ${voter.id}`,
+    ``,
+    `🔐 PIN: ${voter.pin}`,
+    ``,
+    `বিঃদ্রঃ আপনার ব্যক্তিগত ভোটার আইডি এবং পিন অন্য কাউকে শেয়ার করা থেকে বিরত থাকুন। `,
+    ``,
+    `ধন্যবাদান্তে,`,
+    `KYC নির্বাচন কমিশন।`
   ].join('\n');
   return `https://wa.me/${digits}?text=${encodeURIComponent(message)}`;
 }
