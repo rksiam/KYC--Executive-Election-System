@@ -900,9 +900,6 @@ export default function VoteCastedPhotocard({
                   <span className="font-bold text-[8px] sm:text-[10px] text-[#F7DC88] tracking-[0.14em]">
                     CASTED
                   </span>
-                  <span className="text-[6px] sm:text-[7px] text-[#F2C14E]/90 font-semibold tracking-[0.18em] mt-0.5">
-                    OFFICIAL
-                  </span>
                 </div>
               </div>
             </div>

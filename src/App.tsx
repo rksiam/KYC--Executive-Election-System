@@ -13,6 +13,7 @@ import StarryBackground from './components/StarryBackground';
 import SeatBarChartCard from './components/SeatBarChartCard';
 import SeatFilmstrip from './components/SeatFilmstrip';
 import VoteCastedPhotocard from './components/VoteCastedPhotocard';
+import CandidatesDirectoryView from './components/CandidatesDirectoryView';
 import { 
   getElectionMeta, getSeats, getCandidates, getPostalVoters, getInPersonVotes, getEvmPendingTallies,
   getLiveTallies, getPublishedTallies, getBoothSession, castPostalBallot,
@@ -338,13 +339,13 @@ function SectionSeatBallot({
         // Always 2 cols on mobile (2x2 layout); 3 cols on desktop for 5+ candidates
         const gridColsClass =
           seatCandidates.length <= 4
-            ? 'grid-cols-2 max-w-2xl'
+            ? 'grid-cols-2'
             : 'grid-cols-2 lg:grid-cols-3';
 
         return (
-          <div className="backdrop-blur-xl bg-white/[0.04] rounded-3xl border border-white/15 hover:border-[#F2C14E]/60 transition-colors duration-200 p-4 sm:p-6 md:p-7 space-y-4 sm:space-y-5 h-full flex flex-col justify-start">
+          <div className="backdrop-blur-xl bg-white/[0.04] rounded-3xl border border-white/15 hover:border-[#F2C14E]/60 transition-colors duration-200 p-3 sm:p-4 md:p-5 space-y-3 sm:space-y-3.5 h-full flex flex-col justify-start">
             {/* Seat Name Centered in the Middle */}
-            <div className="text-center space-y-1 pb-3 border-b border-white/10">
+            <div className="text-center space-y-0.5 pb-2 sm:pb-2.5 border-b border-white/10">
               <div className="flex items-center justify-center gap-2 text-[11px] sm:text-xs font-tabular text-slate-400">
                 <span>Seat {idx + 1} of {sortedSeats.length}</span>
                 {selectedCandId && (
@@ -354,7 +355,7 @@ function SectionSeatBallot({
                   </>
                 )}
               </div>
-              <h3 className="text-xl sm:text-2xl md:text-3xl font-bold font-editorial text-white tracking-tight break-words">
+              <h3 className="text-lg sm:text-xl md:text-2xl font-bold font-editorial text-white tracking-tight break-words">
                 {seat.title}
               </h3>
             </div>
@@ -363,7 +364,7 @@ function SectionSeatBallot({
             {seatCandidates.length === 0 ? (
               <p className="text-xs text-slate-400 text-center py-8">No candidates registered for this seat.</p>
             ) : (
-              <div className={`grid ${gridColsClass} gap-2.5 sm:gap-4 lg:gap-5 w-full content-start items-start justify-items-start`}>
+              <div className={`grid ${gridColsClass} gap-2 sm:gap-3 lg:gap-3.5 w-full content-start items-start justify-items-start`}>
                 {seatCandidates.map(cand => {
                   const isSelected = selectedCandId === cand.id;
                   return (
@@ -371,7 +372,7 @@ function SectionSeatBallot({
                       type="button"
                       key={cand.id}
                       onClick={() => onSelect(seat.id, cand.id)}
-                      className={`group relative p-3 sm:p-4 lg:p-5 rounded-2xl sm:rounded-3xl border text-center transition-all duration-200 flex flex-col items-center justify-start gap-2 sm:gap-2.5 min-h-[168px] sm:min-h-[205px] h-full cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F2C14E] active:scale-95 overflow-hidden w-full ${
+                      className={`group relative p-2.5 sm:p-3.5 lg:p-4 rounded-2xl sm:rounded-3xl border text-center transition-all duration-200 flex flex-col items-center justify-start gap-1.5 sm:gap-2 min-h-[142px] sm:min-h-[168px] h-full cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F2C14E] active:scale-95 overflow-hidden w-full ${
                         isSelected
                           ? 'border-[#C8372D] ring-2 ring-[#C8372D]/60 bg-[#C8372D]/20'
                           : 'border-white/15 backdrop-blur-xl bg-white/[0.04] hover:bg-white/[0.08] hover:border-[#F2C14E]/60'
@@ -382,27 +383,27 @@ function SectionSeatBallot({
                       <div className="absolute -bottom-12 -right-12 w-24 sm:w-32 h-24 sm:h-32 bg-rose-500/10 rounded-full blur-2xl pointer-events-none group-hover:bg-rose-500/25 transition-all" />
 
                       {/* Top-Left Ballot Number Badge */}
-                      <div className="absolute top-2 left-2 sm:top-3 sm:left-3 z-10 px-2 py-0.5 sm:px-2.5 sm:py-0.5 rounded-lg sm:rounded-xl bg-black/70 backdrop-blur-md border border-white/20 text-[10px] sm:text-xs font-tabular font-bold text-[#F2C14E]">
+                      <div className="absolute top-2 left-2 sm:top-2.5 sm:left-2.5 z-10 px-2 py-0.5 sm:px-2.5 sm:py-0.5 rounded-lg sm:rounded-xl bg-black/70 backdrop-blur-md border border-white/20 text-[10px] sm:text-xs font-tabular font-bold text-[#F2C14E]">
                         {cand.button_no}
                       </div>
 
                       {/* Top-Right Selection Checkmark */}
                       {isSelected && (
-                        <div className="absolute top-2 right-2 sm:top-3 sm:right-3 z-10 w-5 h-5 sm:w-6 sm:h-6 rounded-full bg-[#C8372D] text-white flex items-center justify-center">
+                        <div className="absolute top-2 right-2 sm:top-2.5 sm:right-2.5 z-10 w-5 h-5 sm:w-6 sm:h-6 rounded-full bg-[#C8372D] text-white flex items-center justify-center">
                           <Check className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
                         </div>
                       )}
 
-                      <div className="relative z-15 mt-3 sm:mt-2 shrink-0">
+                      <div className="relative z-15 mt-1.5 sm:mt-1 shrink-0">
                         <CandidateAvatar url={cand.profile_image_url} name={cand.name} size="responsive" />
                       </div>
 
-                      <div className="space-y-1.5 w-full relative z-15">
+                      <div className="space-y-1 w-full relative z-15">
                         <h4 className="font-bold text-xs sm:text-sm md:text-base text-white leading-tight tracking-tight break-words line-clamp-2 px-0.5">
                           {cand.name}
                         </h4>
                         {cand.manifesto && (
-                          <p className="text-[10px] sm:text-xs text-slate-300 leading-relaxed line-clamp-4 sm:line-clamp-5 px-0.5 break-words">
+                          <p className="text-[10px] sm:text-xs text-slate-300 leading-snug line-clamp-3 sm:line-clamp-4 px-0.5 break-words">
                             {cand.manifesto}
                           </p>
                         )}
@@ -443,12 +444,15 @@ function SectionSeatBallot({
   );
 }
 
-function parseInitialTab(): 'results' | 'allresults' | 'postal' | 'admin' {
+function parseInitialTab(): 'results' | 'candidates' | 'allresults' | 'postal' | 'admin' {
   if (typeof window === 'undefined') return 'results';
   const path = window.location.pathname.toLowerCase();
   const hash = window.location.hash.toLowerCase();
   if (path.includes('allresults') || path.includes('all-results') || hash.includes('allresults') || hash.includes('all-results')) {
     return 'allresults';
+  }
+  if (path.includes('candidates') || hash.includes('candidates')) {
+    return 'candidates';
   }
   if (path.includes('postal') || hash.includes('postal')) {
     return 'postal';
@@ -460,7 +464,7 @@ function parseInitialTab(): 'results' | 'allresults' | 'postal' | 'admin' {
 }
 
 export default function App() {
-  const [activeTab, setActiveTab] = useState<'results' | 'allresults' | 'postal' | 'admin'>(parseInitialTab);
+  const [activeTab, setActiveTab] = useState<'results' | 'candidates' | 'allresults' | 'postal' | 'admin'>(parseInitialTab);
   const [meta, setMeta] = useState<ElectionMeta>(getElectionMeta());
   const [seats, setSeats] = useState<Record<string, Seat>>(getSeats());
   const [candidates, setCandidates] = useState<Record<string, Candidate>>(getCandidates());
@@ -476,18 +480,20 @@ export default function App() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false);
   const mobileMenuRef = useRef<HTMLDivElement | null>(null);
 
-  const handleTabChange = (newTab: 'results' | 'allresults' | 'postal' | 'admin', pushHistory = true) => {
+  const handleTabChange = (newTab: 'results' | 'candidates' | 'allresults' | 'postal' | 'admin', pushHistory = true) => {
     setActiveTab(newTab);
     setMobileMenuOpen(false);
     if (pushHistory && typeof window !== 'undefined') {
       const targetPath =
-        newTab === 'allresults'
-          ? '/allresults'
-          : newTab === 'postal'
-            ? '/postalballot'
-            : newTab === 'admin'
-              ? '/admin'
-              : '/';
+        newTab === 'candidates'
+          ? '/candidates'
+          : newTab === 'allresults'
+            ? '/allresults'
+            : newTab === 'postal'
+              ? '/postalballot'
+              : newTab === 'admin'
+                ? '/admin'
+                : '/';
       if (window.location.pathname !== targetPath) {
         window.history.pushState({ tab: newTab }, '', targetPath);
       }
@@ -596,10 +602,10 @@ export default function App() {
           </div>
 
           {/* Center: Desktop / Laptop Navigation Tabs */}
-          <nav className="hidden md:flex md:items-center gap-1 bg-white/[0.06] backdrop-blur-md p-1 rounded-xl border border-white/10 shrink-0">
+          <nav className="hidden md:flex md:items-center gap-0.5 lg:gap-1 bg-white/[0.06] backdrop-blur-md p-1 rounded-xl border border-white/10 shrink-0">
             <button
               onClick={() => handleTabChange('results')}
-              className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-all duration-150 whitespace-nowrap shrink-0 flex items-center justify-center gap-1.5 min-h-[36px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F2C14E]/60 cursor-pointer ${
+              className={`px-2.5 lg:px-3 py-1.5 text-xs font-semibold rounded-lg transition-all duration-150 whitespace-nowrap shrink-0 flex items-center justify-center gap-1.5 min-h-[36px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F2C14E]/60 cursor-pointer ${
                 activeTab === 'results' 
                   ? 'bg-white/20 text-white shadow-sm border border-white/25' 
                   : 'text-slate-300 hover:text-white hover:bg-white/10 border border-transparent'
@@ -609,8 +615,19 @@ export default function App() {
               <span>Live Results</span>
             </button>
             <button
+              onClick={() => handleTabChange('candidates')}
+              className={`px-2.5 lg:px-3 py-1.5 text-xs font-semibold rounded-lg transition-all duration-150 whitespace-nowrap shrink-0 flex items-center justify-center gap-1.5 min-h-[36px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F2C14E]/60 cursor-pointer ${
+                activeTab === 'candidates' 
+                  ? 'bg-white/20 text-white shadow-sm border border-white/25' 
+                  : 'text-slate-300 hover:text-white hover:bg-white/10 border border-transparent'
+              }`}
+            >
+              <Users className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+              <span>Candidates</span>
+            </button>
+            <button
               onClick={() => handleTabChange('allresults')}
-              className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-all duration-150 whitespace-nowrap shrink-0 flex items-center justify-center gap-1.5 min-h-[36px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F2C14E]/60 cursor-pointer ${
+              className={`px-2.5 lg:px-3 py-1.5 text-xs font-semibold rounded-lg transition-all duration-150 whitespace-nowrap shrink-0 flex items-center justify-center gap-1.5 min-h-[36px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F2C14E]/60 cursor-pointer ${
                 activeTab === 'allresults' 
                   ? 'bg-white/20 text-white shadow-sm border border-white/25' 
                   : 'text-slate-300 hover:text-white hover:bg-white/10 border border-transparent'
@@ -621,7 +638,7 @@ export default function App() {
             </button>
             <button
               onClick={() => handleTabChange('postal')}
-              className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-all duration-150 whitespace-nowrap shrink-0 flex items-center justify-center gap-1.5 min-h-[36px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E87A3E]/60 cursor-pointer ${
+              className={`px-2.5 lg:px-3 py-1.5 text-xs font-semibold rounded-lg transition-all duration-150 whitespace-nowrap shrink-0 flex items-center justify-center gap-1.5 min-h-[36px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E87A3E]/60 cursor-pointer ${
                 activeTab === 'postal' 
                   ? 'bg-white/20 text-white shadow-sm border border-white/25' 
                   : 'text-slate-300 hover:text-white hover:bg-white/10 border border-transparent'
@@ -632,7 +649,7 @@ export default function App() {
             </button>
             <button
               onClick={() => handleTabChange('admin')}
-              className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-all duration-150 whitespace-nowrap shrink-0 flex items-center justify-center gap-1.5 min-h-[36px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B8E55]/60 cursor-pointer ${
+              className={`px-2.5 lg:px-3 py-1.5 text-xs font-semibold rounded-lg transition-all duration-150 whitespace-nowrap shrink-0 flex items-center justify-center gap-1.5 min-h-[36px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B8E55]/60 cursor-pointer ${
                 activeTab === 'admin' 
                   ? 'bg-white/20 text-white shadow-sm border border-white/25' 
                   : 'text-slate-300 hover:text-white hover:bg-white/10 border border-transparent'
@@ -674,6 +691,18 @@ export default function App() {
                 >
                   <Award className="w-4 h-4 text-[#F2C14E] shrink-0" />
                   <span>Live Results</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleTabChange('candidates')}
+                  className={`w-full px-3 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-2.5 transition-all cursor-pointer ${
+                    activeTab === 'candidates'
+                      ? 'bg-white/15 text-white border border-white/20'
+                      : 'text-slate-300 hover:bg-white/10 hover:text-white border border-transparent'
+                  }`}
+                >
+                  <Users className="w-4 h-4 text-amber-300 shrink-0" />
+                  <span>Candidates</span>
                 </button>
                 <button
                   type="button"
@@ -719,7 +748,7 @@ export default function App() {
       </header>
 
       {/* Main Content Viewport */}
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 py-5 sm:p-6 md:p-8 relative z-10">
+      <main className="flex-1 max-w-7xl w-full mx-auto px-4 py-4 sm:px-6 sm:py-5 md:px-8 md:py-5 relative z-10">
         {activeTab === 'results' && (
           <PublicResultsView
             meta={meta}
@@ -730,6 +759,12 @@ export default function App() {
             voters={voters}
             inPersonVotes={inPersonVotes}
             onOpenAllResults={() => handleTabChange('allresults')}
+          />
+        )}
+        {activeTab === 'candidates' && (
+          <CandidatesDirectoryView
+            seats={seats}
+            candidates={candidates}
           />
         )}
         {activeTab === 'allresults' && (

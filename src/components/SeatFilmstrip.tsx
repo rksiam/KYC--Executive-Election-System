@@ -35,14 +35,13 @@ export default function SeatFilmstrip<T>({
   const safeIndex = Math.min(Math.max(activeIndex, 0), Math.max(0, count - 1));
   const safeScrubIndex = Math.min(Math.max(scrubIndex, 0), Math.max(0, count - 1));
 
-  // Center a specific slide smoothly inside the horizontal track
+  // Always mathematically center active slide on both mobile and desktop.
   const scrollToSlide = (targetIdx: number, behavior: ScrollBehavior = 'smooth') => {
     const container = scrollRef.current;
     const slide = slideRefs.current[targetIdx];
     if (!container || !slide) return;
 
-    const targetLeft =
-      slide.offsetLeft - (container.clientWidth - slide.offsetWidth) / 2;
+    const targetLeft = slide.offsetLeft - (container.clientWidth - slide.offsetWidth) / 2;
 
     isProgrammaticRef.current = true;
     container.scrollTo({
@@ -79,14 +78,15 @@ export default function SeatFilmstrip<T>({
     const container = scrollRef.current;
     if (!container || count === 0) return;
 
-    const viewportCenter = container.scrollLeft + container.clientWidth / 2;
+    const centerPos = container.scrollLeft + container.clientWidth / 2;
+
     let nearestIdx = safeIndex;
     let smallestDist = Infinity;
 
     slideRefs.current.forEach((slide, idx) => {
       if (!slide) return;
       const slideCenter = slide.offsetLeft + slide.offsetWidth / 2;
-      const dist = Math.abs(slideCenter - viewportCenter);
+      const dist = Math.abs(slideCenter - centerPos);
       if (dist < smallestDist) {
         smallestDist = dist;
         nearestIdx = idx;
@@ -147,17 +147,27 @@ export default function SeatFilmstrip<T>({
 
   if (count === 0) return null;
 
-  // Slide width + matching container horizontal padding so slide 0 and last slide
-  // both center mathematically while peeking neighbors stay visible on mobile & desktop.
+  // Ballot cards stay wide with small symmetrical peeking neighbors on both sides.
+  // Results bar cards are centered symmetrically on mobile and desktop.
   const slideWidthClass =
     variant === 'ballot'
-      ? 'w-[84%] sm:w-[82%] md:w-[68%] lg:w-[62%]'
-      : 'w-[82%] sm:w-[74%] md:w-[58%] lg:w-[52%]';
+      ? 'w-[86%] sm:w-[86%] md:w-[86%] lg:w-[88%]'
+      : 'w-[84%] sm:w-[82%] md:w-[58%] lg:w-[52%]';
 
   const trackPaddingClass =
     variant === 'ballot'
-      ? 'px-[8%] sm:px-[9%] md:px-[16%] lg:px-[19%]'
-      : 'px-[9%] sm:px-[13%] md:px-[21%] lg:px-[24%]';
+      ? 'px-[7%] sm:px-[7%] md:px-[7%] lg:px-[6%]'
+      : 'px-[8%] sm:px-[9%] md:px-[21%] lg:px-[24%]';
+
+  const gapClass =
+    variant === 'ballot'
+      ? 'gap-2 sm:gap-3 md:gap-4'
+      : 'gap-2.5 sm:gap-5 md:gap-6';
+
+  const inactiveScaleClass =
+    variant === 'ballot'
+      ? 'opacity-45 scale-[0.96] hover:opacity-75 cursor-pointer'
+      : 'opacity-45 scale-[0.95] md:scale-[0.93] hover:opacity-75 cursor-pointer';
 
   const activeLabelItem = items[isScrubbing ? safeScrubIndex : safeIndex];
   const activeScrubLabel =
@@ -166,13 +176,13 @@ export default function SeatFilmstrip<T>({
       : `Seat ${(isScrubbing ? safeScrubIndex : safeIndex) + 1}`;
 
   return (
-    <div className="space-y-4 w-full" role="region" aria-label={ariaLabel}>
+    <div className="space-y-3 w-full" role="region" aria-label={ariaLabel}>
       {/* Horizontal Snap Filmstrip Track — no dark side masks or harsh outer clip box */}
       <div className="relative -mx-4 sm:mx-0">
         <div
           ref={scrollRef}
           onScroll={handleScroll}
-          className={`flex items-stretch gap-3 sm:gap-5 md:gap-6 overflow-x-auto snap-x snap-mandatory scrollbar-none py-2 ${trackPaddingClass}`}
+          className={`flex items-stretch ${gapClass} overflow-x-auto snap-x snap-mandatory scrollbar-none py-1 ${trackPaddingClass}`}
         >
           {items.map((item, idx) => {
             const isActive = idx === safeIndex;
@@ -190,7 +200,7 @@ export default function SeatFilmstrip<T>({
                 className={`${slideWidthClass} shrink-0 snap-center transition-all duration-300 ease-out flex flex-col ${
                   isActive
                     ? 'opacity-100 scale-100 z-10'
-                    : 'opacity-45 scale-[0.93] hover:opacity-75 cursor-pointer'
+                    : inactiveScaleClass
                 }`}
               >
                 <div className={isActive ? 'flex-1 flex flex-col' : 'flex-1 flex flex-col pointer-events-none'}>

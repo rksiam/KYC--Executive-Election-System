@@ -120,47 +120,47 @@ export default function SeatBarChartCard({
   const denominator = Math.max(0, totalRegisteredVoters);
   const topVotes = sorted.length > 0 ? publishedTallies[sorted[0].id] || 0 : 0;
 
-  // Dynamic single-row scaling tiers so seats with 4+ candidates fit cleanly inside one card
-  let trackHeightPx = compact ? 136 : 168;
-  let avatarHeadroomPx = compact ? 48 : 56;
+  // Dynamic single-row scaling tiers with compact height for mobile & laptop viewports
+  let trackHeightPx = compact ? 118 : 126;
+  let avatarHeadroomPx = compact ? 44 : 48;
   let avatarSize: AvatarSize = compact ? 'sm' : 'md';
   let rowGapClass = compact ? 'gap-2.5 sm:gap-3.5' : 'gap-4 sm:gap-8';
   let barWidthClass = compact ? 'w-10 sm:w-11' : 'w-12 sm:w-14';
   let columnClass = 'shrink-0';
   let badgeClass = 'px-2 py-0.5 text-[11px]';
   let pctClass = 'text-[10px]';
-  let minInsidePx = compact ? 26 : 30;
+  let minInsidePx = compact ? 24 : 26;
 
   if (count === 4) {
-    trackHeightPx = compact ? 130 : 158;
-    avatarHeadroomPx = compact ? 42 : 48;
+    trackHeightPx = compact ? 114 : 122;
+    avatarHeadroomPx = compact ? 40 : 44;
     avatarSize = compact ? 'xs' : 'sm';
     rowGapClass = compact ? 'gap-1.5 sm:gap-2.5' : 'gap-2 sm:gap-4';
     barWidthClass = 'w-full max-w-[44px] sm:max-w-[52px]';
     columnClass = 'flex-1 min-w-0 max-w-[60px]';
     badgeClass = 'px-1.5 py-0.5 text-[10px]';
     pctClass = 'text-[9px] sm:text-[10px]';
-    minInsidePx = 24;
+    minInsidePx = 22;
   } else if (count === 5) {
-    trackHeightPx = compact ? 124 : 150;
-    avatarHeadroomPx = compact ? 38 : 44;
+    trackHeightPx = compact ? 110 : 118;
+    avatarHeadroomPx = compact ? 36 : 40;
     avatarSize = 'xs';
     rowGapClass = compact ? 'gap-1 sm:gap-1.5' : 'gap-1.5 sm:gap-2.5';
     barWidthClass = 'w-full max-w-[36px] sm:max-w-[44px]';
     columnClass = 'flex-1 min-w-0 max-w-[50px]';
     badgeClass = 'px-1 py-0.5 text-[9px] sm:text-[10px]';
     pctClass = 'text-[9px]';
-    minInsidePx = 22;
+    minInsidePx = 20;
   } else if (count >= 6) {
-    trackHeightPx = compact ? 118 : 144;
-    avatarHeadroomPx = compact ? 34 : 40;
+    trackHeightPx = compact ? 106 : 112;
+    avatarHeadroomPx = compact ? 34 : 36;
     avatarSize = 'xxs';
     rowGapClass = 'gap-1 sm:gap-1.5';
     barWidthClass = 'w-full max-w-[32px] sm:max-w-[38px]';
     columnClass = 'flex-1 min-w-0 max-w-[44px]';
     badgeClass = 'px-1 py-0.5 text-[8px] sm:text-[9px]';
     pctClass = 'text-[8px] sm:text-[9px]';
-    minInsidePx = 20;
+    minInsidePx = 19;
   }
 
   return (
@@ -170,18 +170,18 @@ export default function SeatBarChartCard({
           ? 'border border-white/15 hover:border-[#F2C14E]/60 shadow-none'
           : 'border border-white/20 hover:border-[#F2C14E]/60 shadow-[0_8px_32px_0_rgba(0,0,0,0.36)]'
       } ${
-        compact ? 'p-4 sm:p-5 space-y-4' : 'p-5 sm:p-7 space-y-5'
+        compact ? 'p-4 space-y-3' : 'p-4 sm:p-5 space-y-3'
       } relative overflow-hidden flex flex-col justify-between h-full`}
     >
       {/* Soft ambient background halos contained cleanly inside rounded border */}
-      <div className="absolute -top-10 -left-10 w-40 h-40 bg-[#C8372D]/20 rounded-full blur-3xl pointer-events-none" />
-      <div className="absolute -bottom-10 -right-10 w-40 h-40 bg-amber-500/15 rounded-full blur-3xl pointer-events-none" />
+      <div className="absolute -top-10 -left-10 w-36 h-36 bg-[#C8372D]/20 rounded-full blur-3xl pointer-events-none" />
+      <div className="absolute -bottom-10 -right-10 w-36 h-36 bg-amber-500/15 rounded-full blur-3xl pointer-events-none" />
 
       <div className="relative z-10 flex flex-col h-full">
         {/* Centered Seat Name */}
         <div
           className={`text-center ${
-            compact ? 'space-y-1 pb-3' : 'space-y-1.5 pb-4'
+            compact ? 'space-y-0.5 pb-2.5' : 'space-y-1 pb-2.5'
           } border-b border-white/10`}
         >
           <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
@@ -189,7 +189,7 @@ export default function SeatBarChartCard({
           </span>
           <h4
             className={`${
-              compact ? 'text-lg sm:text-xl' : 'text-2xl'
+              compact ? 'text-lg sm:text-xl' : 'text-lg sm:text-xl'
             } font-bold font-editorial text-white tracking-tight break-words line-clamp-2`}
           >
             {seat.title}
@@ -207,13 +207,13 @@ export default function SeatBarChartCard({
 
         {/* Vertical Linear Bar Chart Race / Podium — Always Fits Inside One Card Row */}
         {seatCandidates.length === 0 ? (
-          <p className="text-xs text-slate-400 text-center py-10">
+          <p className="text-xs text-slate-400 text-center py-8">
             No candidates registered for this seat.
           </p>
         ) : (
           <div
             className={`w-full flex items-end justify-center ${rowGapClass} ${
-              compact ? 'pt-4 pb-1' : 'pt-6 pb-2'
+              compact ? 'pt-3 pb-0.5' : 'pt-3 pb-1'
             } mt-auto`}
           >
             {podiumList.map((cand) => {
