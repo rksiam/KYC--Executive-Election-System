@@ -16,14 +16,16 @@ function normalizeSeatDriveUrl(url?: string): string | undefined {
   return trimmed;
 }
 
+type AvatarSize = 'xxs' | 'xs' | 'sm' | 'md';
+
 function SeatCandidateAvatar({
   url,
   name,
-  compact,
+  size = 'md',
 }: {
   url?: string;
   name: string;
-  compact?: boolean;
+  size?: AvatarSize;
 }) {
   const [imgError, setImgError] = useState(false);
   const resolvedUrl = normalizeSeatDriveUrl(url);
@@ -32,14 +34,28 @@ function SeatCandidateAvatar({
     setImgError(false);
   }, [url]);
 
-  const sizeClasses = compact
-    ? 'w-9 h-9 ring-2'
-    : 'w-11 h-11 ring-2';
+  const sizeClasses =
+    size === 'xxs'
+      ? 'w-6 h-6 sm:w-7 sm:h-7 ring-1'
+      : size === 'xs'
+        ? 'w-7 h-7 sm:w-8 sm:h-8 ring-1'
+        : size === 'sm'
+          ? 'w-9 h-9 ring-2'
+          : 'w-11 h-11 ring-2';
+
+  const iconClasses =
+    size === 'xxs'
+      ? 'w-3 h-3'
+      : size === 'xs'
+        ? 'w-3.5 h-3.5'
+        : size === 'sm'
+          ? 'w-4 h-4'
+          : 'w-5 h-5';
 
   if (resolvedUrl && !imgError) {
     return (
       <div
-        className={`${sizeClasses} rounded-full ring-white/20 border border-white/30 overflow-hidden bg-slate-900 shrink-0 shadow-lg flex items-center justify-center`}
+        className={`${sizeClasses} rounded-full ring-white/20 border border-white/30 overflow-hidden bg-slate-900 shrink-0 shadow-md flex items-center justify-center`}
       >
         <img
           src={resolvedUrl}
@@ -54,9 +70,9 @@ function SeatCandidateAvatar({
 
   return (
     <div
-      className={`${sizeClasses} rounded-full ring-white/20 border border-white/30 bg-slate-800/90 flex items-center justify-center shrink-0 shadow-lg text-slate-400`}
+      className={`${sizeClasses} rounded-full ring-white/20 border border-white/30 bg-slate-800/90 flex items-center justify-center shrink-0 shadow-md text-slate-400`}
     >
-      <User className={compact ? 'w-4 h-4' : 'w-5 h-5'} />
+      <User className={iconClasses} />
     </div>
   );
 }
@@ -100,25 +116,66 @@ export default function SeatBarChartCard({
     podiumList = [sorted[1], sorted[0]];
   }
 
+  const count = seatCandidates.length;
   const denominator = Math.max(0, totalRegisteredVoters);
-  const trackHeightPx = compact ? 136 : 168;
-  const avatarHeadroomPx = compact ? 48 : 56;
-  const barWidthClass = compact ? 'w-10 sm:w-11' : 'w-12 sm:w-14';
   const topVotes = sorted.length > 0 ? publishedTallies[sorted[0].id] || 0 : 0;
+
+  // Dynamic single-row scaling tiers so seats with 4+ candidates fit cleanly inside one card
+  let trackHeightPx = compact ? 136 : 168;
+  let avatarHeadroomPx = compact ? 48 : 56;
+  let avatarSize: AvatarSize = compact ? 'sm' : 'md';
+  let rowGapClass = compact ? 'gap-2.5 sm:gap-3.5' : 'gap-4 sm:gap-8';
+  let barWidthClass = compact ? 'w-10 sm:w-11' : 'w-12 sm:w-14';
+  let columnClass = 'shrink-0';
+  let badgeClass = 'px-2 py-0.5 text-[11px]';
+  let pctClass = 'text-[10px]';
+  let minInsidePx = compact ? 26 : 30;
+
+  if (count === 4) {
+    trackHeightPx = compact ? 130 : 158;
+    avatarHeadroomPx = compact ? 42 : 48;
+    avatarSize = compact ? 'xs' : 'sm';
+    rowGapClass = compact ? 'gap-1.5 sm:gap-2.5' : 'gap-2 sm:gap-4';
+    barWidthClass = 'w-full max-w-[44px] sm:max-w-[52px]';
+    columnClass = 'flex-1 min-w-0 max-w-[60px]';
+    badgeClass = 'px-1.5 py-0.5 text-[10px]';
+    pctClass = 'text-[9px] sm:text-[10px]';
+    minInsidePx = 24;
+  } else if (count === 5) {
+    trackHeightPx = compact ? 124 : 150;
+    avatarHeadroomPx = compact ? 38 : 44;
+    avatarSize = 'xs';
+    rowGapClass = compact ? 'gap-1 sm:gap-1.5' : 'gap-1.5 sm:gap-2.5';
+    barWidthClass = 'w-full max-w-[36px] sm:max-w-[44px]';
+    columnClass = 'flex-1 min-w-0 max-w-[50px]';
+    badgeClass = 'px-1 py-0.5 text-[9px] sm:text-[10px]';
+    pctClass = 'text-[9px]';
+    minInsidePx = 22;
+  } else if (count >= 6) {
+    trackHeightPx = compact ? 118 : 144;
+    avatarHeadroomPx = compact ? 34 : 40;
+    avatarSize = 'xxs';
+    rowGapClass = 'gap-1 sm:gap-1.5';
+    barWidthClass = 'w-full max-w-[32px] sm:max-w-[38px]';
+    columnClass = 'flex-1 min-w-0 max-w-[44px]';
+    badgeClass = 'px-1 py-0.5 text-[8px] sm:text-[9px]';
+    pctClass = 'text-[8px] sm:text-[9px]';
+    minInsidePx = 20;
+  }
 
   return (
     <div
-      className={`${
+      className={`backdrop-blur-md bg-white/[0.04] rounded-3xl transition-colors duration-200 ${
         floating
-          ? 'bg-transparent border-0 shadow-none backdrop-blur-none'
-          : 'backdrop-blur-md bg-white/[0.04] border border-white/20 shadow-[0_8px_32px_0_rgba(0,0,0,0.36)]'
-      } rounded-3xl ${
-        compact ? 'p-4 sm:p-5 space-y-4' : 'p-6 sm:p-8 space-y-6'
-      } relative overflow-visible flex flex-col justify-between h-full`}
+          ? 'border border-white/15 hover:border-[#F2C14E]/60 shadow-none'
+          : 'border border-white/20 hover:border-[#F2C14E]/60 shadow-[0_8px_32px_0_rgba(0,0,0,0.36)]'
+      } ${
+        compact ? 'p-4 sm:p-5 space-y-4' : 'p-5 sm:p-7 space-y-5'
+      } relative overflow-hidden flex flex-col justify-between h-full`}
     >
-      {/* Soft ambient background halos floating directly over particles */}
-      <div className={`absolute -top-10 -left-10 w-40 h-40 bg-[#C8372D]/20 rounded-full blur-3xl pointer-events-none ${floating ? 'opacity-65' : ''}`} />
-      <div className={`absolute -bottom-10 -right-10 w-40 h-40 bg-amber-500/15 rounded-full blur-3xl pointer-events-none ${floating ? 'opacity-65' : ''}`} />
+      {/* Soft ambient background halos contained cleanly inside rounded border */}
+      <div className="absolute -top-10 -left-10 w-40 h-40 bg-[#C8372D]/20 rounded-full blur-3xl pointer-events-none" />
+      <div className="absolute -bottom-10 -right-10 w-40 h-40 bg-amber-500/15 rounded-full blur-3xl pointer-events-none" />
 
       <div className="relative z-10 flex flex-col h-full">
         {/* Centered Seat Name */}
@@ -148,24 +205,22 @@ export default function SeatBarChartCard({
           </p>
         </div>
 
-        {/* Vertical Linear Bar Chart Race / Podium */}
+        {/* Vertical Linear Bar Chart Race / Podium — Always Fits Inside One Card Row */}
         {seatCandidates.length === 0 ? (
           <p className="text-xs text-slate-400 text-center py-10">
             No candidates registered for this seat.
           </p>
         ) : (
           <div
-            className={`flex items-end justify-center ${
-              compact ? 'gap-2.5 sm:gap-3.5 pt-4 pb-2' : 'gap-4 sm:gap-8 pt-6 pb-3'
-            } px-1 overflow-x-auto mt-auto`}
+            className={`w-full flex items-end justify-center ${rowGapClass} ${
+              compact ? 'pt-4 pb-1' : 'pt-6 pb-2'
+            } mt-auto`}
           >
             {podiumList.map((cand) => {
               const votes = publishedTallies[cand.id] || 0;
               const isLeader =
                 topVotes > 0 && cand.id === sorted[0]?.id;
 
-              // Linear scaling strictly relative to total registered voters:
-              // e.g. 10 registered voters & 2 votes => exactly 20% of max bar height.
               const shareRatio =
                 denominator > 0 ? Math.min(1, Math.max(0, votes / denominator)) : 0;
               const fillPct = shareRatio * 100;
@@ -174,7 +229,7 @@ export default function SeatBarChartCard({
                 denominator > 0
                   ? `${Number((shareRatio * 100).toFixed(fillPct < 10 && fillPct > 0 ? 1 : 0))}%`
                   : '0%';
-              const showCountInsideBar = fillHeightPx >= (compact ? 26 : 30);
+              const showCountInsideBar = fillHeightPx >= minInsidePx;
 
               return (
                 <button
@@ -182,11 +237,11 @@ export default function SeatBarChartCard({
                   key={cand.id}
                   onClick={() => onSelectCandidate(cand, votes)}
                   title={`${cand.name} (#${cand.button_no}) — ${votes} vote${votes === 1 ? '' : 's'} (${displayPct} of ${denominator} voters)`}
-                  className="flex flex-col items-center shrink-0 cursor-pointer group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F2C14E]/60 rounded-xl"
+                  className={`flex flex-col items-center ${columnClass} cursor-pointer group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F2C14E]/60 rounded-xl`}
                 >
                   {/* Full-height wrapper giving avatar headroom at 100% */}
                   <div
-                    className="relative flex flex-col justify-end items-center"
+                    className="relative w-full flex flex-col justify-end items-center"
                     style={{ height: `${trackHeightPx + avatarHeadroomPx}px` }}
                   >
                     {/* Fixed-height max track representing 100% of registered voters */}
@@ -205,7 +260,7 @@ export default function SeatBarChartCard({
                           votes > 0 ? 'pt-1.5' : ''
                         } ${
                           isLeader
-                            ? 'bg-gradient-to-t from-[#C8372D] via-rose-500 to-amber-400 shadow-[0_0_25px_rgba(200,55,45,0.55)] border-t border-white/70'
+                            ? 'bg-gradient-to-t from-[#C8372D] via-rose-500 to-amber-400 shadow-[0_0_20px_rgba(200,55,45,0.45)] border-t border-white/70'
                             : votes > 0
                               ? 'bg-gradient-to-t from-slate-900 via-slate-700 to-slate-500 border-t border-white/30'
                               : 'bg-white/10'
@@ -217,7 +272,7 @@ export default function SeatBarChartCard({
                         {showCountInsideBar && (
                           <span
                             className={`${
-                              compact ? 'text-[10px]' : 'text-[11px]'
+                              count >= 6 ? 'text-[9px]' : compact ? 'text-[10px]' : 'text-[11px]'
                             } font-tabular font-bold text-white drop-shadow-md leading-none`}
                           >
                             {votes}
@@ -228,22 +283,24 @@ export default function SeatBarChartCard({
 
                     {/* Riding Avatar (+ crisp vote badge when bar is too short to hold the number) */}
                     <div
-                      className="absolute left-1/2 -translate-x-1/2 flex flex-col items-center gap-1 transition-all duration-700 group-hover:scale-105 z-10 pointer-events-none"
+                      className="absolute left-1/2 -translate-x-1/2 flex flex-col items-center gap-0.5 sm:gap-1 transition-all duration-700 group-hover:scale-105 z-10 pointer-events-none"
                       style={{
                         bottom: `${Math.min(
                           trackHeightPx,
                           votes > 0 ? fillHeightPx : 2
-                        ) + 6}px`,
+                        ) + 5}px`,
                       }}
                     >
                       <SeatCandidateAvatar
                         url={cand.profile_image_url}
                         name={cand.name}
-                        compact={compact}
+                        size={avatarSize}
                       />
                       {!showCountInsideBar && (
                         <span
-                          className={`px-1.5 py-0.5 rounded-md text-[10px] font-tabular font-bold leading-none border shadow ${
+                          className={`px-1 sm:px-1.5 py-0.5 rounded-md ${
+                            count >= 6 ? 'text-[8px] sm:text-[9px]' : 'text-[10px]'
+                          } font-tabular font-bold leading-none border ${
                             votes > 0
                               ? isLeader
                                 ? 'bg-[#C8372D]/90 text-white border-amber-300/60'
@@ -258,10 +315,10 @@ export default function SeatBarChartCard({
                   </div>
 
                   {/* Ballot Number & Linear Share Below Track */}
-                  <div className="mt-2 px-2 py-0.5 rounded-xl bg-black/60 backdrop-blur-md border border-white/20 text-[11px] font-tabular font-bold text-[#F2C14E] shadow-md">
+                  <div className={`mt-2 rounded-xl bg-black/60 backdrop-blur-md border border-white/20 font-tabular font-bold text-[#F2C14E] leading-none whitespace-nowrap ${badgeClass}`}>
                     #{cand.button_no}
                   </div>
-                  <span className="mt-1 text-[10px] font-tabular text-slate-400 leading-none">
+                  <span className={`mt-1 font-tabular text-slate-400 leading-none whitespace-nowrap ${pctClass}`}>
                     {displayPct}
                   </span>
                 </button>

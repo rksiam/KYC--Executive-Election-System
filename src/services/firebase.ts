@@ -1085,8 +1085,18 @@ export async function resetElectionSystem(): Promise<void> {
 }
 
 export function generateVoterCredentials(): { id: string; pin: string } {
-  const randNum = Math.floor(100 + Math.random() * 900);
-  const id = `KYC-2${randNum}`;
+  const existingIds = Object.keys(getPostalVoters());
+  let maxNum = 100;
+  existingIds.forEach(rawId => {
+    const match = rawId.trim().match(/^KYCEC(\d+)$/i);
+    if (match && match[1]) {
+      const parsed = parseInt(match[1], 10);
+      if (Number.isFinite(parsed) && parsed > maxNum) {
+        maxNum = parsed;
+      }
+    }
+  });
+  const id = `KYCEC${maxNum + 1}`;
   const pin = Math.floor(100000 + Math.random() * 900000).toString();
   return { id, pin };
 }

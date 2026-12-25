@@ -53,7 +53,7 @@ function buildWhatsAppInviteUrl(voter: Voter): string | null {
     `I hope this message finds you well, This is me Siam. Inviting you to cast your vote through postal Ballot`,
     `To select your favourite Executives of Kalaigobindapur Youth Club`,
     ``,
-    `Portal Link: ${directPostalUrl}`,
+    `Portal Link: https://executive-election-kyc.pages.dev/postalportal`,
     `Voting ID: ${voter.id}`,
     `Secret PIN: ${voter.pin}`,
     ``,
@@ -132,6 +132,7 @@ function getCountryFlagEmoji(country?: string): string {
   if (c.includes('finland')) return '🇫🇮';
   if (c.includes('denmark')) return '🇩🇰';
   if (c.includes('ireland')) return '🇮🇪';
+  if (c.includes('hungary')) return '🇭🇺';
   if (c.includes('japan')) return '🇯🇵';
   if (c.includes('korea')) return '🇰🇷';
   if (c.includes('india')) return '🇮🇳';
@@ -139,6 +140,50 @@ function getCountryFlagEmoji(country?: string): string {
   if (c.includes('uganda')) return '🇺🇬';
   if (c.includes('bangladesh')) return '🇧🇩';
   return '🇧🇩'; // Fallback Bangladeshi Flag for all
+}
+
+const POSTAL_COUNTRY_PRESETS: Array<{ name: string; dialCode: string }> = [
+  { name: 'Saudi Arabia', dialCode: '+966' },
+  { name: 'Bangladesh', dialCode: '+880' },
+  { name: 'Japan', dialCode: '+81' },
+  { name: 'Malaysia', dialCode: '+60' },
+  { name: 'Hungary', dialCode: '+36' },
+  { name: 'Italy', dialCode: '+39' },
+  { name: 'Qatar', dialCode: '+974' },
+  { name: 'Bahrain', dialCode: '+973' },
+];
+
+function applyDialCodeToContact(currentContact: string, selectedCountry: string): string {
+  const trimmed = currentContact.trim();
+  const knownCodes = [...POSTAL_COUNTRY_PRESETS.map(p => p.dialCode)].sort((a, b) => b.length - a.length);
+
+  // Strip any previously matched preset prefix so switching countries never duplicates codes
+  let localPart = trimmed;
+  for (const code of knownCodes) {
+    if (trimmed.startsWith(code)) {
+      localPart = trimmed.slice(code.length).trim();
+      break;
+    }
+  }
+
+  if (selectedCountry === 'Others') {
+    if (!localPart) return '+';
+    return localPart.startsWith('+') ? localPart : `+${localPart}`;
+  }
+
+  const preset = POSTAL_COUNTRY_PRESETS.find(p => p.name === selectedCountry);
+  if (!preset) return currentContact;
+
+  if (localPart === '+') localPart = '';
+  return localPart ? `${preset.dialCode} ${localPart}` : `${preset.dialCode} `;
+}
+
+function resolveCountryPresetChoice(country?: string): { choice: string; custom: string } {
+  const trimmed = (country || '').trim();
+  if (!trimmed) return { choice: '', custom: '' };
+  const matched = POSTAL_COUNTRY_PRESETS.find(p => p.name.toLowerCase() === trimmed.toLowerCase());
+  if (matched) return { choice: matched.name, custom: '' };
+  return { choice: 'Others', custom: trimmed };
 }
 
 function VoterAvatar({ voter, size = 'md' }: { voter: Voter; size?: 'sm' | 'md' | 'lg' }) {
@@ -282,6 +327,7 @@ function SectionSeatBallot({
       keyExtractor={(seat) => seat.id}
       variant="ballot"
       ariaLabel="Ballot seats"
+      getLabel={(seat) => seat.title}
       renderItem={(seat, idx) => {
         const seatCandidates = Object.values(candidates)
           .filter(c => c.seat_id === seat.id)
@@ -289,14 +335,14 @@ function SectionSeatBallot({
         const selectedCandId = selections[seat.id];
         const isLastSeat = idx === sortedSeats.length - 1;
 
-        // Always 2 cols on mobile (2x2 layout); max-w-2xl on larger screens for <= 4 candidates; 3 cols for 5+
+        // Always 2 cols on mobile (2x2 layout); 3 cols on desktop for 5+ candidates
         const gridColsClass =
           seatCandidates.length <= 4
-            ? 'grid-cols-2 max-w-2xl mx-auto'
+            ? 'grid-cols-2 max-w-2xl'
             : 'grid-cols-2 lg:grid-cols-3';
 
         return (
-          <div className="backdrop-blur-xl bg-white/[0.04] rounded-3xl border border-white/15 p-4 sm:p-6 md:p-7 shadow-2xl space-y-4 sm:space-y-5 h-full flex flex-col justify-between">
+          <div className="backdrop-blur-xl bg-white/[0.04] rounded-3xl border border-white/15 hover:border-[#F2C14E]/60 transition-colors duration-200 p-4 sm:p-6 md:p-7 space-y-4 sm:space-y-5 h-full flex flex-col justify-start">
             {/* Seat Name Centered in the Middle */}
             <div className="text-center space-y-1 pb-3 border-b border-white/10">
               <div className="flex items-center justify-center gap-2 text-[11px] sm:text-xs font-tabular text-slate-400">
@@ -313,11 +359,11 @@ function SectionSeatBallot({
               </h3>
             </div>
 
-            {/* Adaptive Candidate Grid (Phone: 2x2, Desktop: 2 or 3 cols) */}
+            {/* Adaptive Candidate Grid Anchored at Top-Left */}
             {seatCandidates.length === 0 ? (
               <p className="text-xs text-slate-400 text-center py-8">No candidates registered for this seat.</p>
             ) : (
-              <div className={`grid ${gridColsClass} gap-2.5 sm:gap-4 lg:gap-5 w-full`}>
+              <div className={`grid ${gridColsClass} gap-2.5 sm:gap-4 lg:gap-5 w-full content-start items-start justify-items-start`}>
                 {seatCandidates.map(cand => {
                   const isSelected = selectedCandId === cand.id;
                   return (
@@ -325,10 +371,10 @@ function SectionSeatBallot({
                       type="button"
                       key={cand.id}
                       onClick={() => onSelect(seat.id, cand.id)}
-                      className={`group relative p-3 sm:p-4 lg:p-5 rounded-2xl sm:rounded-3xl border text-center transition-all duration-200 flex flex-col items-center justify-between min-h-[172px] sm:min-h-[215px] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F2C14E] active:scale-95 overflow-hidden w-full ${
+                      className={`group relative p-3 sm:p-4 lg:p-5 rounded-2xl sm:rounded-3xl border text-center transition-all duration-200 flex flex-col items-center justify-start gap-2 sm:gap-2.5 min-h-[168px] sm:min-h-[205px] h-full cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F2C14E] active:scale-95 overflow-hidden w-full ${
                         isSelected
-                          ? 'border-[#C8372D] ring-2 ring-[#C8372D]/60 bg-[#C8372D]/20 shadow-[0_20px_50px_rgba(200,55,45,0.3)]'
-                          : 'border-white/15 backdrop-blur-xl bg-white/[0.04] hover:bg-white/[0.08] hover:border-white/30 shadow-[0_15px_35px_rgba(0,0,0,0.5)]'
+                          ? 'border-[#C8372D] ring-2 ring-[#C8372D]/60 bg-[#C8372D]/20'
+                          : 'border-white/15 backdrop-blur-xl bg-white/[0.04] hover:bg-white/[0.08] hover:border-[#F2C14E]/60'
                       }`}
                     >
                       {/* Glowing ambient background blob */}
@@ -336,40 +382,30 @@ function SectionSeatBallot({
                       <div className="absolute -bottom-12 -right-12 w-24 sm:w-32 h-24 sm:h-32 bg-rose-500/10 rounded-full blur-2xl pointer-events-none group-hover:bg-rose-500/25 transition-all" />
 
                       {/* Top-Left Ballot Number Badge */}
-                      <div className="absolute top-2 left-2 sm:top-3 sm:left-3 z-10 px-2 py-0.5 sm:px-2.5 sm:py-0.5 rounded-lg sm:rounded-xl bg-black/70 backdrop-blur-md border border-white/20 text-[10px] sm:text-xs font-tabular font-bold text-[#F2C14E] shadow-md">
+                      <div className="absolute top-2 left-2 sm:top-3 sm:left-3 z-10 px-2 py-0.5 sm:px-2.5 sm:py-0.5 rounded-lg sm:rounded-xl bg-black/70 backdrop-blur-md border border-white/20 text-[10px] sm:text-xs font-tabular font-bold text-[#F2C14E]">
                         {cand.button_no}
                       </div>
 
                       {/* Top-Right Selection Checkmark */}
                       {isSelected && (
-                        <div className="absolute top-2 right-2 sm:top-3 sm:right-3 z-10 w-5 h-5 sm:w-6 sm:h-6 rounded-full bg-[#C8372D] text-white flex items-center justify-center shadow-lg">
+                        <div className="absolute top-2 right-2 sm:top-3 sm:right-3 z-10 w-5 h-5 sm:w-6 sm:h-6 rounded-full bg-[#C8372D] text-white flex items-center justify-center">
                           <Check className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
                         </div>
                       )}
 
-                      <div className="relative z-15 mt-3 sm:mt-2">
+                      <div className="relative z-15 mt-3 sm:mt-2 shrink-0">
                         <CandidateAvatar url={cand.profile_image_url} name={cand.name} size="responsive" />
                       </div>
 
-                      <div className="space-y-1 w-full relative z-15 mt-1 sm:mt-2">
+                      <div className="space-y-1.5 w-full relative z-15">
                         <h4 className="font-bold text-xs sm:text-sm md:text-base text-white leading-tight tracking-tight break-words line-clamp-2 px-0.5">
                           {cand.name}
                         </h4>
                         {cand.manifesto && (
-                          <p className="text-[10px] sm:text-xs text-slate-300 leading-snug line-clamp-2 px-0.5 break-words">
+                          <p className="text-[10px] sm:text-xs text-slate-300 leading-relaxed line-clamp-4 sm:line-clamp-5 px-0.5 break-words">
                             {cand.manifesto}
                           </p>
                         )}
-                      </div>
-
-                      <div className="w-full pt-1.5 sm:pt-2 mt-auto relative z-15">
-                        <span className={`block w-full py-1 sm:py-1.5 px-2 rounded-lg text-[10px] sm:text-xs font-semibold transition-all ${
-                          isSelected
-                            ? 'bg-[#C8372D] text-white shadow'
-                            : 'bg-white/10 group-hover:bg-white/15 text-slate-200'
-                        }`}>
-                          {isSelected ? 'Selected' : 'Select'}
-                        </span>
                       </div>
                     </button>
                   );
@@ -379,7 +415,7 @@ function SectionSeatBallot({
 
             {/* Final Seat Review / Submit Action */}
             {isLastSeat && (
-              <div className="pt-3 border-t border-white/10 flex flex-col items-center gap-2">
+              <div className="mt-auto pt-3 border-t border-white/10 flex flex-col items-center gap-2">
                 <button
                   type="button"
                   disabled={!allSelected}
@@ -775,16 +811,10 @@ function PublicResultsView({ meta, seats, candidates, publishedTallies, voters, 
 
   return (
     <div className="space-y-6">
-      {/* Executive Seat Breakdown — Centered Filmstrip Carousel */}
+      {/* Centered Seat Filmstrip Carousel */}
       <div className="space-y-5">
-        <div className="flex items-center justify-between border-b border-white/10 pb-3">
-          <h2 className="text-lg sm:text-xl font-bold font-editorial text-white">
-            Executive Seat Breakdown
-          </h2>
-        </div>
-
         {sortedSeats.length === 0 ? (
-          <div className="backdrop-blur-md bg-white/[0.04] rounded-3xl border border-white/20 p-8 text-center text-sm text-slate-300 shadow-[0_8px_32px_0_rgba(0,0,0,0.36)]">
+          <div className="backdrop-blur-md bg-white/[0.04] rounded-3xl border border-white/15 p-8 text-center text-sm text-slate-300">
             No seats configured.
           </div>
         ) : (
@@ -795,6 +825,7 @@ function PublicResultsView({ meta, seats, candidates, publishedTallies, voters, 
             keyExtractor={(seat) => seat.id}
             variant="results"
             ariaLabel="Executive seat results carousel"
+            getLabel={(seat) => seat.title}
             renderItem={(seat) => (
               <SeatBarChartCard
                 seat={seat}
@@ -1386,7 +1417,8 @@ function AdminConsoleView({ meta, seats, candidates, voters, inPersonVotes, evmP
   // Postal Voter Form State (Add New & Auto-Generator)
   const [voterId, setVoterId] = useState<string>('');
   const [voterName, setVoterName] = useState<string>('');
-  const [voterCountry, setVoterCountry] = useState<string>('');
+  const [voterCountryChoice, setVoterCountryChoice] = useState<string>('');
+  const [voterCustomCountry, setVoterCustomCountry] = useState<string>('');
   const [voterContact, setVoterContact] = useState<string>('');
   const [voterPin, setVoterPin] = useState<string>('');
   const [voterPrUrl, setVoterPrUrl] = useState<string>('');
@@ -1400,15 +1432,18 @@ function AdminConsoleView({ meta, seats, candidates, voters, inPersonVotes, evmP
   // Dedicated Edit Voter Modal State (Postal voters)
   const [editingModalVoter, setEditingModalVoter] = useState<Voter | null>(null);
   const [modalName, setModalName] = useState<string>('');
-  const [modalCountry, setModalCountry] = useState<string>('');
+  const [modalCountryChoice, setModalCountryChoice] = useState<string>('');
+  const [modalCustomCountry, setModalCustomCountry] = useState<string>('');
   const [modalContact, setModalContact] = useState<string>('');
   const [modalPin, setModalPin] = useState<string>('');
   const [modalPrUrl, setModalPrUrl] = useState<string>('');
 
   const openEditModal = (v: Voter) => {
+    const resolved = resolveCountryPresetChoice(v.voter_country);
     setEditingModalVoter(v);
     setModalName(v.name);
-    setModalCountry(v.voter_country || '');
+    setModalCountryChoice(resolved.choice);
+    setModalCustomCountry(resolved.custom);
     setModalContact(v.voter_contact || '');
     setModalPin(v.pin);
     setModalPrUrl(v.pr_url || '');
@@ -1565,9 +1600,17 @@ function AdminConsoleView({ meta, seats, candidates, voters, inPersonVotes, evmP
     const trimmedPin = modalPin.trim();
     if (!trimmedName || !trimmedPin) return;
 
-    const trimmedCountry = modalCountry.trim();
+    const trimmedCountry =
+      modalCountryChoice === 'Others'
+        ? modalCustomCountry.trim()
+        : modalCountryChoice.trim();
     const trimmedContact = modalContact.trim();
     const trimmedPrUrl = modalPrUrl.trim();
+
+    if (!trimmedCountry) {
+      setToastMsg({ text: 'Please select or enter the voter country.', tone: 'error' });
+      return;
+    }
 
     updateVoterRecord({
       ...editingModalVoter,
@@ -1583,7 +1626,7 @@ function AdminConsoleView({ meta, seats, candidates, voters, inPersonVotes, evmP
     setEditingModalVoter(null);
   };
 
-  // Auto-generate postal voter credentials button handler
+  // Auto-generate serial postal voter credentials (KYCEC101+)
   const handleAutoGenerate = () => {
     const creds = generateVoterCredentials();
     setVoterId(creds.id);
@@ -1602,7 +1645,15 @@ function AdminConsoleView({ meta, seats, candidates, voters, inPersonVotes, evmP
       return;
     }
 
-    const trimmedCountry = voterCountry.trim();
+    const trimmedCountry =
+      voterCountryChoice === 'Others'
+        ? voterCustomCountry.trim()
+        : voterCountryChoice.trim();
+    if (!trimmedCountry) {
+      setToastMsg({ text: 'Please select or enter the voter country.', tone: 'error' });
+      return;
+    }
+
     const trimmedContact = voterContact.trim();
     const trimmedPrUrl = voterPrUrl.trim();
 
@@ -1619,7 +1670,8 @@ function AdminConsoleView({ meta, seats, candidates, voters, inPersonVotes, evmP
     setToastMsg({ text: `Postal voter "${trimmedName}" added to registry.`, tone: 'success' });
     setVoterId('');
     setVoterName('');
-    setVoterCountry('');
+    setVoterCountryChoice('');
+    setVoterCustomCountry('');
     setVoterContact('');
     setVoterPin('');
     setVoterPrUrl('');
@@ -2004,7 +2056,7 @@ function AdminConsoleView({ meta, seats, candidates, voters, inPersonVotes, evmP
                   type="text"
                   value={voterId}
                   onChange={e => setVoterId(e.target.value)}
-                  placeholder="KYC-206"
+                  placeholder="KYCEC101"
                   required
                   className="w-full px-3.5 py-2.5 bg-black/40 border border-white/20 rounded-xl text-xs text-white font-tabular focus:border-amber-400 focus:outline-none"
                 />
@@ -2032,16 +2084,41 @@ function AdminConsoleView({ meta, seats, candidates, voters, inPersonVotes, evmP
                 />
               </div>
 
-              <div>
+              <div className="space-y-2">
                 <label className="block text-[10px] font-semibold text-slate-400 uppercase mb-1">Voter Country</label>
-                <input
-                  type="text"
-                  value={voterCountry}
-                  onChange={e => setVoterCountry(e.target.value)}
-                  placeholder="e.g. United Kingdom"
+                <select
+                  value={voterCountryChoice}
+                  onChange={e => {
+                    const nextChoice = e.target.value;
+                    setVoterCountryChoice(nextChoice);
+                    if (nextChoice !== 'Others') {
+                      setVoterCustomCountry('');
+                    }
+                    if (nextChoice) {
+                      setVoterContact(prev => applyDialCodeToContact(prev, nextChoice));
+                    }
+                  }}
                   required
                   className="w-full px-3.5 py-2.5 bg-black/40 border border-white/20 rounded-xl text-xs text-white focus:border-amber-400 focus:outline-none"
-                />
+                >
+                  <option value="" className="bg-slate-900">Select Country</option>
+                  {POSTAL_COUNTRY_PRESETS.map(item => (
+                    <option key={item.name} value={item.name} className="bg-slate-900">
+                      {item.name} ({item.dialCode})
+                    </option>
+                  ))}
+                  <option value="Others" className="bg-slate-900">Others</option>
+                </select>
+                {voterCountryChoice === 'Others' && (
+                  <input
+                    type="text"
+                    value={voterCustomCountry}
+                    onChange={e => setVoterCustomCountry(e.target.value)}
+                    placeholder="Enter country name"
+                    required
+                    className="w-full px-3.5 py-2.5 bg-black/40 border border-amber-400/40 rounded-xl text-xs text-white focus:border-amber-400 focus:outline-none"
+                  />
+                )}
               </div>
               <div className="sm:col-span-1 lg:col-span-2">
                 <label className="block text-[10px] font-semibold text-slate-400 uppercase mb-1">Voter Contact (WhatsApp with Country Code)</label>
@@ -2049,7 +2126,7 @@ function AdminConsoleView({ meta, seats, candidates, voters, inPersonVotes, evmP
                   type="tel"
                   value={voterContact}
                   onChange={e => setVoterContact(e.target.value)}
-                  placeholder="+44 7700 900123"
+                  placeholder="+966 5X XXX XXXX"
                   required
                   className="w-full px-3.5 py-2.5 bg-black/40 border border-white/20 rounded-xl text-xs text-white font-tabular focus:border-amber-400 focus:outline-none"
                 />
@@ -2937,16 +3014,41 @@ function AdminConsoleView({ meta, seats, candidates, voters, inPersonVotes, evmP
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 p-3.5 rounded-2xl bg-white/5 border border-white/10">
-                <div>
+                <div className="space-y-2">
                   <label className="block text-[10px] font-semibold text-slate-400 uppercase mb-1">Voter Country</label>
-                  <input
-                    type="text"
-                    value={modalCountry}
-                    onChange={e => setModalCountry(e.target.value)}
-                    placeholder="e.g. United Kingdom"
+                  <select
+                    value={modalCountryChoice}
+                    onChange={e => {
+                      const nextChoice = e.target.value;
+                      setModalCountryChoice(nextChoice);
+                      if (nextChoice !== 'Others') {
+                        setModalCustomCountry('');
+                      }
+                      if (nextChoice) {
+                        setModalContact(prev => applyDialCodeToContact(prev, nextChoice));
+                      }
+                    }}
                     required
                     className="w-full px-3.5 py-2.5 bg-black/40 border border-white/20 rounded-xl text-xs text-white focus:border-amber-400 focus:outline-none"
-                  />
+                  >
+                    <option value="" className="bg-slate-900">Select Country</option>
+                    {POSTAL_COUNTRY_PRESETS.map(item => (
+                      <option key={item.name} value={item.name} className="bg-slate-900">
+                        {item.name} ({item.dialCode})
+                      </option>
+                    ))}
+                    <option value="Others" className="bg-slate-900">Others</option>
+                  </select>
+                  {modalCountryChoice === 'Others' && (
+                    <input
+                      type="text"
+                      value={modalCustomCountry}
+                      onChange={e => setModalCustomCountry(e.target.value)}
+                      placeholder="Enter country name"
+                      required
+                      className="w-full px-3.5 py-2.5 bg-black/40 border border-amber-400/40 rounded-xl text-xs text-white focus:border-amber-400 focus:outline-none"
+                    />
+                  )}
                 </div>
                 <div>
                   <label className="block text-[10px] font-semibold text-slate-400 uppercase mb-1">WhatsApp Contact</label>
@@ -2954,7 +3056,7 @@ function AdminConsoleView({ meta, seats, candidates, voters, inPersonVotes, evmP
                     type="tel"
                     value={modalContact}
                     onChange={e => setModalContact(e.target.value)}
-                    placeholder="+44 7700 900123"
+                    placeholder="+966 5X XXX XXXX"
                     required
                     className="w-full px-3.5 py-2.5 bg-black/40 border border-white/20 rounded-xl text-xs text-white font-tabular focus:border-amber-400 focus:outline-none"
                   />

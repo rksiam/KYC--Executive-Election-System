@@ -36,6 +36,7 @@ export function getCountryIsoCode(country?: string): string {
   if (c.includes('finland')) return 'fi';
   if (c.includes('denmark')) return 'dk';
   if (c.includes('ireland')) return 'ie';
+  if (c.includes('hungary')) return 'hu';
   if (c.includes('poland')) return 'pl';
   if (c.includes('greece')) return 'gr';
   if (c.includes('japan')) return 'jp';
