@@ -947,27 +947,27 @@ export default function VoteCastedPhotocard({
         <p className="text-center text-xs text-rose-300">{downloadError}</p>
       )}
 
-      <div className="grid grid-cols-2 gap-3">
+      <div className="grid grid-cols-3 gap-2">
         <button
           type="button"
           onClick={handleDownload}
           disabled={downloadState === 'generating'}
-          className="px-4 py-3 bg-white text-black text-xs sm:text-sm font-semibold rounded-xl hover:bg-slate-200 disabled:opacity-70 transition-all shadow-lg flex items-center justify-center gap-2 cursor-pointer"
+          className="min-w-0 px-2 sm:px-2.5 py-2.5 sm:py-3 bg-white text-black text-[10px] sm:text-[11px] font-semibold rounded-xl hover:bg-slate-200 disabled:opacity-70 transition-all shadow-lg flex items-center justify-center gap-1 sm:gap-1.5 cursor-pointer"
         >
           {downloadState === 'generating' ? (
             <>
-              <Loader2 className="w-4 h-4 animate-spin" />
-              <span>Preparing...</span>
+              <Loader2 className="w-3.5 h-3.5 shrink-0 animate-spin" />
+              <span className="truncate">Preparing...</span>
             </>
           ) : downloadState === 'done' ? (
             <>
-              <Check className="w-4 h-4 text-emerald-700" />
-              <span>Saved PNG</span>
+              <Check className="w-3.5 h-3.5 shrink-0 text-emerald-700" />
+              <span className="truncate">Saved PNG</span>
             </>
           ) : (
             <>
-              <Download className="w-4 h-4" />
-              <span>Download</span>
+              <Download className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">Download</span>
             </>
           )}
         </button>
@@ -975,11 +975,27 @@ export default function VoteCastedPhotocard({
         <button
           type="button"
           onClick={onWatchLiveResults}
-          className="px-4 py-3 bg-gradient-to-r from-[#C8372D] to-[#E87A3E] text-white text-xs sm:text-sm font-semibold rounded-xl hover:brightness-110 transition-all shadow-lg flex items-center justify-center gap-2 cursor-pointer"
+          className="min-w-0 px-2 sm:px-2.5 py-2.5 sm:py-3 bg-gradient-to-r from-[#C8372D] to-[#E87A3E] text-white text-[10px] sm:text-[11px] font-semibold rounded-xl hover:brightness-110 transition-all shadow-lg flex items-center justify-center gap-1 sm:gap-1.5 cursor-pointer"
         >
-          <Award className="w-4 h-4 shrink-0" />
+          <Award className="w-3.5 h-3.5 shrink-0" />
           <span className="truncate">Watch Live Results</span>
         </button>
+
+        <a
+          href="https://www.facebook.com/profile.php?id=100079008519590"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="min-w-0 px-2 sm:px-2.5 py-2.5 sm:py-3 bg-gradient-to-r from-[#1877F2] to-[#0D5BD9] text-white text-[10px] sm:text-[11px] font-semibold rounded-xl hover:brightness-110 transition-all shadow-lg flex items-center justify-center gap-1 sm:gap-1.5 cursor-pointer"
+        >
+          <svg
+            className="w-3.5 h-3.5 shrink-0 fill-current"
+            viewBox="0 0 24 24"
+            aria-hidden="true"
+          >
+            <path d="M22 12.06C22 6.5 17.52 2 12 2S2 6.5 2 12.06c0 5.02 3.66 9.18 8.44 9.94v-7.03H7.9v-2.91h2.54V9.85c0-2.52 1.49-3.91 3.78-3.91 1.1 0 2.24.2 2.24.2v2.47h-1.26c-1.24 0-1.63.78-1.63 1.57v1.88h2.78l-.44 2.91h-2.34V22c4.78-.76 8.43-4.92 8.43-9.94z" />
+          </svg>
+          <span className="truncate">Follow KYC</span>
+        </a>
       </div>
     </div>
   );
