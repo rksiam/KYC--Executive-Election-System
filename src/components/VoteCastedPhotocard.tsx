@@ -334,7 +334,6 @@ function drawVoteCastedSeal(
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText('★  ★  ★', 0, -outerR + 40);
-  ctx.fillText('OFFICIAL', 0, outerR - 41);
 
   ctx.save();
   ctx.strokeStyle = '#6EE7B7';
@@ -544,7 +543,7 @@ async function generatePhotocardPngBlob(
 
   ctx.fillStyle = '#CBD5E1';
   ctx.font = '600 15px "JetBrains Mono", monospace';
-  ctx.fillText('EST. 2020  ·  EXECUTIVE ELECTION', logoX + logoBox + 22, logoY + 67);
+  ctx.fillText('EST. 2020  ·  EXECUTIVE Committee ELECTION 2027', logoX + logoBox + 22, logoY + 67);
 
   const headerLineY = 224;
   const headerLineGrad = ctx.createLinearGradient(104, headerLineY, SIZE - 104, headerLineY);
@@ -720,7 +719,7 @@ async function generatePhotocardPngBlob(
   ctx.textAlign = 'center';
   ctx.textBaseline = 'alphabetic';
   ctx.fillText(
-    'OFFICIAL ELECTION COMMISSION  ·  VERIFIED POSTAL BALLOT',
+    'KYC ELECTION COMMISSION  ·  VERIFIED POSTAL BALLOT',
     cx,
     968
   );
@@ -856,7 +855,7 @@ export default function VoteCastedPhotocard({
                 Kalaigobindopur Youth Club
               </p>
               <p className="text-[8px] sm:text-[9px] font-tabular font-semibold tracking-[0.14em] text-slate-300 uppercase truncate mt-0.5">
-                Est. 2020 · Executive Election
+                Est. 2020 · Executive Committee Election 2027
               </p>
             </div>
           </div>
@@ -937,7 +936,7 @@ export default function VoteCastedPhotocard({
               <div className="absolute w-1.5 h-1.5 rotate-45 bg-[#F2C14E]" />
             </div>
             <p className="text-[8px] sm:text-[9px] font-tabular font-semibold tracking-[0.14em] text-slate-400 uppercase">
-              Official Election Commission · Verified Postal Ballot
+              KYC Election Commission · Verified Postal Ballot
             </p>
           </div>
         </div>
