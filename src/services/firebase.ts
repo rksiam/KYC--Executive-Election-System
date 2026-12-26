@@ -109,6 +109,7 @@ export interface ElectionMeta {
   total_ballots_cast: number;
   total_evm_ballots_cast: number;
   total_postal_ballots_cast: number;
+  in_person_votes_cast?: number;
   next_evm_voter_number: number;
   last_published_at_vote: number;
   last_published_at_evm_vote: number;
@@ -410,6 +411,9 @@ function normalizeMetaRecord(raw: any): { meta: ElectionMeta; migrated: boolean 
     total_ballots_cast,
     total_evm_ballots_cast,
     total_postal_ballots_cast,
+    ...(typeof raw?.in_person_votes_cast === 'number' && Number.isFinite(raw.in_person_votes_cast)
+      ? { in_person_votes_cast: Math.max(0, Math.floor(raw.in_person_votes_cast)) }
+      : {}),
     next_evm_voter_number: hasNextEvm
       ? Math.max(maxEvmNum + 1, Math.floor(raw.next_evm_voter_number))
       : maxEvmNum + 1,
@@ -723,6 +727,49 @@ export function updateTotalVoters(totalVoters: number): void {
     ...current,
     total_voters: safeCount,
   });
+}
+
+export function updateInPersonVotesCast(inPersonCast: number): void {
+  const current = getElectionMeta();
+  const safeCount = Math.max(0, Math.floor(Number.isFinite(inPersonCast) ? inPersonCast : 0));
+  saveElectionMeta({
+    ...current,
+    in_person_votes_cast: safeCount,
+  });
+}
+
+/**
+ * Decodes every cast postal ballot bitstring via `candidate_index_map` to compute
+ * each candidate's exact postal vote count.
+ */
+export function computePostalVotesByCandidate(
+  postalVoters: Record<string, Voter>,
+  indexMap: CandidateIndexEntry[]
+): Record<string, number> {
+  const counts: Record<string, number> = {};
+  if (!indexMap || indexMap.length === 0) return counts;
+
+  const slotToCandId = new Map<number, string>();
+  indexMap.forEach((entry) => {
+    if (entry && entry.active && entry.cand_id) {
+      slotToCandId.set(entry.index, entry.cand_id);
+    }
+  });
+
+  Object.values(postalVoters || {}).forEach((voter) => {
+    if (!voter || !voter.has_voted || !voter.casted_vote) return;
+    const bits = voter.casted_vote.split(',');
+    bits.forEach((bit, idx) => {
+      if (bit.trim() === '1') {
+        const candId = slotToCandId.get(idx);
+        if (candId) {
+          counts[candId] = (counts[candId] || 0) + 1;
+        }
+      }
+    });
+  });
+
+  return counts;
 }
 
 export function updateAdminSecurity(pin: string, sQuestion?: string): void {

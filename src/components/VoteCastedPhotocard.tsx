@@ -1,6 +1,11 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Award, Check, Download, Loader2 } from 'lucide-react';
 import type { Voter } from '../services/firebase';
+import {
+  ELECTION_PORTAL_SHORT_HINT,
+  drawQrBadgeOnCanvas,
+  getElectionPortalQrDataUrl,
+} from '../utils/qrCode';
 
 const CLUB_LOGO_PRIMARY = '/assets/aistudio/KYC_logo_5f1c0457.jpg';
 const CLUB_LOGO_FALLBACK = '/public/assets/aistudio/KYC_logo_5f1c0457.jpg';
@@ -693,36 +698,48 @@ async function generatePhotocardPngBlob(
   ctx.stroke();
   ctx.restore();
 
-  // 10. Editorial Bottom Rule & Commission Attribution
-  const footY = 924;
-  const footGrad = ctx.createLinearGradient(140, footY, SIZE - 140, footY);
+  // 10. Editorial Bottom Rule, Commission Attribution & Verification QR Badge
+  const footY = 910;
+  const footGrad = ctx.createLinearGradient(104, footY, SIZE - 104, footY);
   footGrad.addColorStop(0, 'rgba(255, 255, 255, 0)');
-  footGrad.addColorStop(0.3, 'rgba(242, 193, 78, 0.4)');
-  footGrad.addColorStop(0.7, 'rgba(242, 193, 78, 0.4)');
+  footGrad.addColorStop(0.25, 'rgba(242, 193, 78, 0.4)');
+  footGrad.addColorStop(0.75, 'rgba(242, 193, 78, 0.4)');
   footGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
   ctx.strokeStyle = footGrad;
   ctx.lineWidth = 1.5;
   ctx.beginPath();
-  ctx.moveTo(140, footY);
-  ctx.lineTo(SIZE - 140, footY);
+  ctx.moveTo(104, footY);
+  ctx.lineTo(SIZE - 104, footY);
   ctx.stroke();
 
   ctx.save();
-  ctx.translate(cx, footY);
+  ctx.translate(106, footY + 46);
   ctx.rotate(Math.PI / 4);
   ctx.fillStyle = '#F2C14E';
-  ctx.fillRect(-5, -5, 10, 10);
+  ctx.fillRect(-4.5, -4.5, 9, 9);
   ctx.restore();
 
   ctx.fillStyle = '#94A3B8';
-  ctx.font = '600 17px "JetBrains Mono", monospace';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'alphabetic';
+  ctx.font = '600 16px "JetBrains Mono", monospace';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
   ctx.fillText(
     'KYC ELECTION COMMISSION  ·  VERIFIED POSTAL BALLOT',
-    cx,
-    968
+    124,
+    footY + 46
   );
+
+  // Rounded-outline QR badge with tiny URL hint at bottom-right
+  drawQrBadgeOnCanvas(ctx, {
+    rightX: SIZE - 96,
+    bottomY: 984,
+    size: 80,
+    padding: 7,
+    radius: 13,
+    hintFontSize: 10,
+    borderColor: 'rgba(242, 193, 78, 0.58)',
+    hintColor: '#94A3B8',
+  });
 
   return new Promise((resolve, reject) => {
     canvas.toBlob(
@@ -755,6 +772,7 @@ export default function VoteCastedPhotocard({
   const [photoAttemptIdx, setPhotoAttemptIdx] = useState<number>(0);
   const [logoSrc, setLogoSrc] = useState(CLUB_LOGO_PRIMARY);
   const [flagError, setFlagError] = useState(false);
+  const [qrDataUrl, setQrDataUrl] = useState<string>('');
   const [downloadState, setDownloadState] = useState<
     'idle' | 'generating' | 'done' | 'error'
   >('idle');
@@ -772,6 +790,20 @@ export default function VoteCastedPhotocard({
   useEffect(() => {
     setFlagError(false);
   }, [isoCode]);
+
+  useEffect(() => {
+    let active = true;
+    getElectionPortalQrDataUrl()
+      .then((url) => {
+        if (active) setQrDataUrl(url);
+      })
+      .catch(() => {
+        // leave empty silently
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const handleDownload = async () => {
     setDownloadState('generating');
@@ -930,14 +962,30 @@ export default function VoteCastedPhotocard({
             </div>
           </div>
 
-          <div className="relative z-10 px-[8%] pb-[5%] pt-[2%] text-center space-y-2">
-            <div className="relative flex items-center justify-center">
-              <div className="h-px w-full bg-gradient-to-r from-transparent via-[#F2C14E]/45 to-transparent" />
-              <div className="absolute w-1.5 h-1.5 rotate-45 bg-[#F2C14E]" />
+          <div className="relative z-10 px-[6%] pb-[3.5%] pt-[2%] space-y-1.5">
+            <div className="h-px w-full bg-gradient-to-r from-transparent via-[#F2C14E]/45 to-transparent" />
+            <div className="flex items-end justify-between gap-2 pt-0.5">
+              <div className="flex items-center gap-1.5 pb-1 min-w-0">
+                <span className="w-1.5 h-1.5 rotate-45 bg-[#F2C14E] shrink-0" />
+                <p className="text-[7px] sm:text-[8px] font-tabular font-semibold tracking-[0.11em] text-slate-400 uppercase leading-tight">
+                  KYC Election Commission · Verified Postal Ballot
+                </p>
+              </div>
+              {qrDataUrl && (
+                <div className="flex flex-col items-end shrink-0">
+                  <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-lg bg-white p-0.5 border border-[#F2C14E]/60 shadow-sm overflow-hidden">
+                    <img
+                      src={qrDataUrl}
+                      alt="KYC Election Portal QR Code"
+                      className="w-full h-full object-contain rounded-[4px]"
+                    />
+                  </div>
+                  <span className="text-[5px] sm:text-[5.5px] font-tabular text-slate-400 leading-none mt-0.5 tracking-tight">
+                    {ELECTION_PORTAL_SHORT_HINT}
+                  </span>
+                </div>
+              )}
             </div>
-            <p className="text-[8px] sm:text-[9px] font-tabular font-semibold tracking-[0.14em] text-slate-400 uppercase">
-              KYC Election Commission · Verified Postal Ballot
-            </p>
           </div>
         </div>
       </div>

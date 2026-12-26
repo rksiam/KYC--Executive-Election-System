@@ -15,16 +15,17 @@ import SeatFilmstrip from './components/SeatFilmstrip';
 import VoteCastedPhotocard from './components/VoteCastedPhotocard';
 import CandidatesDirectoryView from './components/CandidatesDirectoryView';
 import PaperTallyPanel from './components/PaperTallyPanel';
+import { generateAllResultsBoardPngBlob } from './utils/seatResultCard';
 import { 
   getElectionMeta, getSeats, getCandidates, getPostalVoters, getInPersonVotes, getEvmPendingTallies,
-  getPaperTallies, getLiveTallies, getPublishedTallies, getBoothSession, castPostalBallot,
+  getPaperTallies, getLiveTallies, getPublishedTallies, getBoothSession, getCandidateIndexMap, castPostalBallot,
   authorizeNextEvmVoter, castBoothVote, toggleElectionStatus, forcePublish,
   addVoterRecord, updateVoterRecord, deleteVoterRecord, revokeVoterVote, revokeInPersonVote,
-  generateVoterCredentials, updateTotalVoters,
+  generateVoterCredentials, updateTotalVoters, updateInPersonVotesCast, computePostalVotesByCandidate,
   addSeat, updateSeat, deleteSeat, addCandidate, updateCandidate, deleteCandidate,
   getFirebaseConfig, saveFirebaseConfig, syncLocalDataToRTDB,
   getConnectionStatus, addConnectionListener, resetElectionSystem, updateAdminSecurity,
-  Seat, Candidate, Voter, InPersonVote, ElectionMeta, BoothSession
+  Seat, Candidate, CandidateIndexEntry, Voter, InPersonVote, ElectionMeta, BoothSession
 } from './services/firebase';
 
 function normalizeDriveImageUrl(url?: string): string | undefined {
@@ -484,6 +485,7 @@ export default function App() {
   const [paperTallies, setPaperTallies] = useState<Record<string, number>>(getPaperTallies());
   const [liveTallies, setLiveTallies] = useState<Record<string, number>>(getLiveTallies());
   const [publishedTallies, setPublishedTallies] = useState<Record<string, number>>(getPublishedTallies());
+  const [candidateIndexMap, setCandidateIndexMap] = useState<CandidateIndexEntry[]>(getCandidateIndexMap());
   const [boothSession, setBoothSessionState] = useState<BoothSession>(getBoothSession());
 
   const [showConfigModal, setShowConfigModal] = useState<boolean>(false);
@@ -555,6 +557,7 @@ export default function App() {
       setPaperTallies(getPaperTallies());
       setLiveTallies(getLiveTallies());
       setPublishedTallies(getPublishedTallies());
+      setCandidateIndexMap(getCandidateIndexMap());
       setBoothSessionState(getBoothSession());
     };
 
@@ -760,7 +763,7 @@ export default function App() {
       </header>
 
       {/* Main Content Viewport */}
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 py-4 sm:px-6 sm:py-5 md:px-8 md:py-5 relative z-10">
+      <main className="flex-1 max-w-7xl w-full mx-auto px-4 py-2 sm:px-6 sm:py-4 md:px-8 md:py-4 relative z-10">
         {activeTab === 'results' && (
           <PublicResultsView
             meta={meta}
@@ -770,6 +773,7 @@ export default function App() {
             liveTallies={liveTallies}
             voters={voters}
             inPersonVotes={inPersonVotes}
+            candidateIndexMap={candidateIndexMap}
             onOpenAllResults={() => handleTabChange('allresults')}
           />
         )}
@@ -787,6 +791,7 @@ export default function App() {
             publishedTallies={publishedTallies}
             voters={voters}
             inPersonVotes={inPersonVotes}
+            candidateIndexMap={candidateIndexMap}
             onBackToResults={() => handleTabChange('results')}
           />
         )}
@@ -814,13 +819,13 @@ export default function App() {
         )}
       </main>
 
-      {/* Footer */}
-      <footer className="backdrop-blur-md bg-white/5 border-t border-white/10 py-4 sm:py-5 px-4 sm:px-6 text-center text-xs text-slate-400 relative z-20">
-        <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-center sm:justify-between gap-2 sm:gap-4">
+      {/* Slim Footer */}
+      <footer className="backdrop-blur-md bg-white/5 border-t border-white/10 py-1.5 sm:py-2.5 px-3 sm:px-6 text-center text-[10px] sm:text-xs leading-tight text-slate-400 relative z-20">
+        <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-center sm:justify-between gap-0.5 sm:gap-4">
           <div className="min-w-0">
-            <p className="font-semibold text-slate-200 inline-flex items-center gap-1.5 whitespace-nowrap">
+            <p className="font-semibold text-slate-200 inline-flex items-center gap-1 whitespace-nowrap">
               <svg
-                className="w-3.5 h-3.5 shrink-0 text-slate-300"
+                className="w-3 h-3 shrink-0 text-slate-300"
                 viewBox="0 0 24 24"
                 fill="none"
                 stroke="currentColor"
@@ -842,7 +847,7 @@ export default function App() {
               href="https://www.facebook.com/siyam696/"
               target="_blank"
               rel="noopener noreferrer"
-              className="font-semibold text-[#F2C14E] hover:text-[#F7DC88] underline decoration-[#F2C14E]/45 underline-offset-4 hover:decoration-[#F7DC88] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F2C14E]/60 rounded-sm"
+              className="font-semibold text-[#F2C14E] hover:text-[#F7DC88] underline decoration-[#F2C14E]/45 underline-offset-2 hover:decoration-[#F7DC88] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F2C14E]/60 rounded-sm"
             >
               Siam
             </a>
@@ -868,7 +873,7 @@ export default function App() {
 // ==========================================
 // TAB 1: PUBLIC LIVE RESULTS DASHBOARD
 // ==========================================
-function PublicResultsView({ meta, seats, candidates, publishedTallies, voters, inPersonVotes, onOpenAllResults }: {
+function PublicResultsView({ meta, seats, candidates, publishedTallies, voters, inPersonVotes, candidateIndexMap, onOpenAllResults }: {
   meta: ElectionMeta;
   seats: Record<string, Seat>;
   candidates: Record<string, Candidate>;
@@ -876,18 +881,82 @@ function PublicResultsView({ meta, seats, candidates, publishedTallies, voters, 
   liveTallies: Record<string, number>;
   voters: Record<string, Voter>;
   inPersonVotes: Record<string, InPersonVote>;
+  candidateIndexMap: CandidateIndexEntry[];
   onOpenAllResults: () => void;
 }) {
-  const fallbackTotal = Object.keys(voters).length + Object.keys(inPersonVotes).length;
+  const postalList = Object.values(voters);
+  const postalRegisteredCount = postalList.length;
+  const postalCastCount = postalList.filter(v => v.has_voted).length;
+  const inPersonRecordCount = Object.keys(inPersonVotes).length;
+  const fallbackTotal = postalRegisteredCount + inPersonRecordCount;
   const totalRegistered = meta.total_voters > 0 ? meta.total_voters : fallbackTotal;
+  const inPersonRegisteredCount = Math.max(0, totalRegistered - postalRegisteredCount);
+  const inPersonCastCount =
+    typeof meta.in_person_votes_cast === 'number'
+      ? Math.max(0, meta.in_person_votes_cast)
+      : inPersonRecordCount;
+  const totalCast = postalCastCount + inPersonCastCount;
+  const turnoutPct =
+    totalRegistered > 0 ? ((Math.min(totalCast, totalRegistered) / totalRegistered) * 100).toFixed(1) : '0';
+  const isClosed = meta.status === 'CLOSED';
+  const postalVotesByCandidate = computePostalVotesByCandidate(voters, candidateIndexMap);
+
   const sortedSeats = Object.values(seats).sort((a, b) => a.order - b.order);
   const [resultSeatIndex, setResultSeatIndex] = useState<number>(0);
   const [activeCandidateModal, setActiveCandidateModal] = useState<{ cand: Candidate; votes: number } | null>(null);
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-2.5 sm:space-y-4">
+      {/* Compact Election Summary Strip (fits cleanly above seat cards on mobile) */}
+      <div className="backdrop-blur-md bg-white/[0.04] rounded-2xl border border-white/15 px-2.5 py-2 sm:px-4 sm:py-2.5 grid grid-cols-4 gap-1.5 sm:gap-3 text-center">
+        <div className="min-w-0">
+          <p className="text-[9px] sm:text-[10px] font-semibold uppercase tracking-wider text-slate-400 truncate">
+            Total
+          </p>
+          <p className="text-sm sm:text-base font-bold font-tabular text-white leading-tight">
+            {totalRegistered}
+          </p>
+          <p className="text-[9px] font-tabular text-slate-400 truncate leading-tight">
+            {totalCast} cast
+          </p>
+        </div>
+        <div className="min-w-0 border-l border-white/10 pl-1.5 sm:pl-3">
+          <p className="text-[9px] sm:text-[10px] font-semibold uppercase tracking-wider text-teal-300 truncate">
+            Postal
+          </p>
+          <p className="text-sm sm:text-base font-bold font-tabular text-white leading-tight">
+            {postalRegisteredCount}
+          </p>
+          <p className="text-[9px] font-tabular text-teal-300/90 truncate leading-tight">
+            {postalCastCount} cast
+          </p>
+        </div>
+        <div className="min-w-0 border-l border-white/10 pl-1.5 sm:pl-3">
+          <p className="text-[9px] sm:text-[10px] font-semibold uppercase tracking-wider text-amber-300 truncate">
+            In-Person
+          </p>
+          <p className="text-sm sm:text-base font-bold font-tabular text-white leading-tight">
+            {inPersonRegisteredCount}
+          </p>
+          <p className="text-[9px] font-tabular text-amber-300/90 truncate leading-tight">
+            {inPersonCastCount} cast
+          </p>
+        </div>
+        <div className="min-w-0 border-l border-white/10 pl-1.5 sm:pl-3">
+          <p className="text-[9px] sm:text-[10px] font-semibold uppercase tracking-wider text-emerald-300 truncate">
+            Turnout
+          </p>
+          <p className="text-sm sm:text-base font-bold font-tabular text-emerald-300 leading-tight">
+            {turnoutPct}%
+          </p>
+          <p className="text-[9px] font-tabular text-slate-400 truncate leading-tight">
+            {totalCast}/{totalRegistered}
+          </p>
+        </div>
+      </div>
+
       {/* Centered Seat Filmstrip Carousel */}
-      <div className="space-y-5">
+      <div className="space-y-2.5 sm:space-y-3.5">
         {sortedSeats.length === 0 ? (
           <div className="backdrop-blur-md bg-white/[0.04] rounded-3xl border border-white/15 p-8 text-center text-sm text-slate-300">
             No seats configured.
@@ -906,23 +975,25 @@ function PublicResultsView({ meta, seats, candidates, publishedTallies, voters, 
                 seat={seat}
                 candidates={candidates}
                 publishedTallies={publishedTallies}
+                postalVotesByCandidate={postalVotesByCandidate}
                 totalRegisteredVoters={totalRegistered}
                 onSelectCandidate={(cand, votes) => setActiveCandidateModal({ cand, votes })}
                 floating
+                isClosed={isClosed}
               />
             )}
           />
         )}
 
         {/* Navigate to Dedicated All-Results 3x3 Page */}
-        <div className="flex justify-center pt-2">
+        <div className="flex justify-center pt-0.5">
           <button
             type="button"
             onClick={onOpenAllResults}
-            className="px-6 py-3.5 rounded-2xl bg-gradient-to-r from-[#C8372D] via-rose-500 to-[#E87A3E] text-white text-xs sm:text-sm font-semibold shadow-[0_12px_36px_rgba(200,55,45,0.35)] hover:brightness-110 transition-all flex items-center gap-2.5 cursor-pointer border border-white/20"
+            className="px-5 py-2.5 sm:px-6 sm:py-3 rounded-xl sm:rounded-2xl bg-gradient-to-r from-[#C8372D] via-rose-500 to-[#E87A3E] text-white text-xs sm:text-sm font-semibold shadow-[0_10px_28px_rgba(200,55,45,0.35)] hover:brightness-110 transition-all flex items-center gap-2 cursor-pointer border border-white/20"
           >
             <LayoutGrid className="w-4 h-4" />
-            <span>View All Seat Results (3×3 Grid)</span>
+            <span>View All Results</span>
             <ArrowRight className="w-4 h-4" />
           </button>
         </div>
@@ -982,23 +1053,63 @@ function PublicResultsView({ meta, seats, candidates, publishedTallies, voters, 
 // ==========================================
 // DEDICATED ROUTE: ALL LIVE RESULTS (3x3 GRID)
 // ==========================================
-function AllResultsView({ meta, seats, candidates, publishedTallies, voters, inPersonVotes, onBackToResults }: {
+function AllResultsView({ meta, seats, candidates, publishedTallies, voters, inPersonVotes, candidateIndexMap, onBackToResults }: {
   meta: ElectionMeta;
   seats: Record<string, Seat>;
   candidates: Record<string, Candidate>;
   publishedTallies: Record<string, number>;
   voters: Record<string, Voter>;
   inPersonVotes: Record<string, InPersonVote>;
+  candidateIndexMap: CandidateIndexEntry[];
   onBackToResults: () => void;
 }) {
   const votersList = Object.values(voters);
-  const inPersonCount = Object.keys(inPersonVotes).length;
-  const fallbackTotal = votersList.length + inPersonCount;
+  const inPersonRecordCount = Object.keys(inPersonVotes).length;
+  const fallbackTotal = votersList.length + inPersonRecordCount;
   const totalRegistered = meta.total_voters > 0 ? meta.total_voters : fallbackTotal;
-  const totalVoted = votersList.filter(v => v.has_voted).length + inPersonCount;
-  const turnoutPct = totalRegistered > 0 ? ((totalVoted / totalRegistered) * 100).toFixed(1) : '0';
+  const inPersonCastCount =
+    typeof meta.in_person_votes_cast === 'number'
+      ? Math.max(0, meta.in_person_votes_cast)
+      : inPersonRecordCount;
+  const postalVotedCount = votersList.filter(v => v.has_voted).length;
+  const totalVoted = postalVotedCount + inPersonCastCount;
+  const turnoutPct = totalRegistered > 0 ? ((Math.min(totalVoted, totalRegistered) / totalRegistered) * 100).toFixed(1) : '0';
+  const isClosed = meta.status === 'CLOSED';
+  const postalVotesByCandidate = computePostalVotesByCandidate(voters, candidateIndexMap);
   const sortedSeats = Object.values(seats).sort((a, b) => a.order - b.order);
   const [activeCandidateModal, setActiveCandidateModal] = useState<{ cand: Candidate; votes: number } | null>(null);
+  const [sheetDownloadState, setSheetDownloadState] = useState<'idle' | 'loading' | 'done' | 'error'>('idle');
+
+  const handleDownloadFullSheet = async () => {
+    if (sheetDownloadState === 'loading' || sortedSeats.length === 0) return;
+    setSheetDownloadState('loading');
+    try {
+      const blob = await generateAllResultsBoardPngBlob({
+        seats: sortedSeats,
+        candidates,
+        publishedTallies,
+        postalVotesByCandidate,
+        totalRegisteredVoters: totalRegistered,
+        totalPostalVoters: postalVotedCount,
+        totalInPersonVoters: inPersonCastCount,
+        turnoutPct,
+        title: 'ফলাফল বিবরণী',
+      });
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = 'kyc-election-results-full.png';
+      document.body.appendChild(anchor);
+      anchor.click();
+      document.body.removeChild(anchor);
+      window.setTimeout(() => URL.revokeObjectURL(url), 2000);
+      setSheetDownloadState('done');
+      window.setTimeout(() => setSheetDownloadState('idle'), 2800);
+    } catch {
+      setSheetDownloadState('error');
+      window.setTimeout(() => setSheetDownloadState('idle'), 3000);
+    }
+  };
 
   return (
     <div className="space-y-6">
@@ -1041,6 +1152,36 @@ function AllResultsView({ meta, seats, candidates, publishedTallies, voters, inP
 
           <button
             type="button"
+            onClick={handleDownloadFullSheet}
+            disabled={sheetDownloadState === 'loading' || sortedSeats.length === 0}
+            className="px-4 py-3 rounded-xl bg-gradient-to-r from-[#C9531A] via-[#F28C33] to-[#E3A018] hover:brightness-110 disabled:opacity-60 text-xs font-bold text-[#0B0F17] transition-all flex items-center gap-2 cursor-pointer shadow-lg shadow-[#C9531A]/20"
+            title="Download all seat results as a high-resolution PNG sheet"
+          >
+            {sheetDownloadState === 'loading' ? (
+              <>
+                <RefreshCw className="w-4 h-4 animate-spin" />
+                <span>Rendering HD Sheet…</span>
+              </>
+            ) : sheetDownloadState === 'done' ? (
+              <>
+                <Check className="w-4 h-4" />
+                <span>Saved HD PNG</span>
+              </>
+            ) : sheetDownloadState === 'error' ? (
+              <>
+                <AlertCircle className="w-4 h-4" />
+                <span>Retry Download</span>
+              </>
+            ) : (
+              <>
+                <Download className="w-4 h-4" />
+                <span>Download Full Sheet</span>
+              </>
+            )}
+          </button>
+
+          <button
+            type="button"
             onClick={onBackToResults}
             className="px-4 py-3 rounded-xl border border-white/20 bg-white/[0.06] hover:bg-white/15 text-xs font-semibold text-white transition-all flex items-center gap-2 cursor-pointer"
           >
@@ -1063,9 +1204,11 @@ function AllResultsView({ meta, seats, candidates, publishedTallies, voters, inP
               seat={seat}
               candidates={candidates}
               publishedTallies={publishedTallies}
+              postalVotesByCandidate={postalVotesByCandidate}
               totalRegisteredVoters={totalRegistered}
               onSelectCandidate={(cand, votes) => setActiveCandidateModal({ cand, votes })}
               compact
+              isClosed={isClosed}
             />
           ))}
         </div>
@@ -1433,6 +1576,9 @@ function AdminConsoleView({ meta, seats, candidates, voters, inPersonVotes, evmP
   const [settingsPin, setSettingsPin] = useState<string>(meta.pin || '');
   const [settingsSQuestion, setSettingsSQuestion] = useState<string>(meta.s_question || '');
   const [settingsTotalVoters, setSettingsTotalVoters] = useState<string>(String(meta.total_voters ?? 0));
+  const [settingsInPersonCast, setSettingsInPersonCast] = useState<string>(
+    String(meta.in_person_votes_cast ?? Object.keys(inPersonVotes).length)
+  );
   const [adminTab, setAdminTab] = useState<'paper' | 'evm' | 'registry' | 'manager' | 'controls'>('paper');
 
   const [isConnected, setIsConnected] = useState<boolean>(getConnectionStatus());
@@ -1463,6 +1609,12 @@ function AdminConsoleView({ meta, seats, candidates, voters, inPersonVotes, evmP
   useEffect(() => {
     setSettingsTotalVoters(String(meta.total_voters ?? 0));
   }, [meta.total_voters]);
+
+  useEffect(() => {
+    if (typeof meta.in_person_votes_cast === 'number') {
+      setSettingsInPersonCast(String(meta.in_person_votes_cast));
+    }
+  }, [meta.in_person_votes_cast]);
 
   useEffect(() => {
     if (!toastMsg) return;
@@ -2793,9 +2945,9 @@ function AdminConsoleView({ meta, seats, candidates, voters, inPersonVotes, evmP
             </div>
 
             <div className="p-5 rounded-xl border border-white/10 bg-black/30 space-y-3">
-              <h4 className="font-bold text-sm text-white">Total Voter Count</h4>
+              <h4 className="font-bold text-sm text-white">Total Voter Count &amp; In-Person Cast</h4>
               <p className="text-[11px] text-slate-400">
-                Combined eligible voters (EVM + Postal) stored in <span className="font-mono text-slate-300">meta/total_voters</span>.
+                Set combined eligible voters (<span className="font-mono text-slate-300">meta/total_voters</span>) and manual in-person cast count (<span className="font-mono text-slate-300">meta/in_person_votes_cast</span>) for the summary strip.
               </p>
               <form
                 onSubmit={(e) => {
@@ -2808,13 +2960,42 @@ function AdminConsoleView({ meta, seats, candidates, voters, inPersonVotes, evmP
                   updateTotalVoters(parsed);
                   setToastMsg({ text: `Total voter count updated to ${parsed}.`, tone: 'success' });
                 }}
-                className="flex gap-2"
+                className="flex items-center gap-2"
               >
+                <label className="text-[11px] text-slate-300 w-24 shrink-0">Total Voters</label>
                 <input
                   type="number"
                   min={0}
                   value={settingsTotalVoters}
                   onChange={e => setSettingsTotalVoters(e.target.value)}
+                  className="w-full px-3 py-2 bg-black/40 border border-white/20 rounded-xl text-xs text-white font-tabular focus:border-amber-400 focus:outline-none"
+                />
+                <button
+                  type="submit"
+                  className="px-4 py-2 bg-amber-500 hover:bg-amber-400 text-black text-xs font-semibold rounded-xl shrink-0 cursor-pointer active:scale-95 transition-transform"
+                >
+                  Save
+                </button>
+              </form>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const parsed = Math.floor(Number(settingsInPersonCast));
+                  if (!Number.isFinite(parsed) || parsed < 0) {
+                    setToastMsg({ text: 'Enter a valid non-negative in-person cast count.', tone: 'error' });
+                    return;
+                  }
+                  updateInPersonVotesCast(parsed);
+                  setToastMsg({ text: `In-person cast count updated to ${parsed}.`, tone: 'success' });
+                }}
+                className="flex items-center gap-2"
+              >
+                <label className="text-[11px] text-slate-300 w-24 shrink-0">In-Person Cast</label>
+                <input
+                  type="number"
+                  min={0}
+                  value={settingsInPersonCast}
+                  onChange={e => setSettingsInPersonCast(e.target.value)}
                   className="w-full px-3 py-2 bg-black/40 border border-white/20 rounded-xl text-xs text-white font-tabular focus:border-amber-400 focus:outline-none"
                 />
                 <button
