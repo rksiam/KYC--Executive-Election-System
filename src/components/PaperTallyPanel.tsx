@@ -1,13 +1,20 @@
 import React, { useMemo, useState } from 'react';
-import { Check, Minus, Plus, RotateCcw, Send, User } from 'lucide-react';
-import type { Candidate, Seat } from '../services/firebase';
-import { submitPaperTallyBatch } from '../services/firebase';
+import { AlertTriangle, Check, Minus, Plus, RefreshCw, RotateCcw, Send, ShieldCheck, User } from 'lucide-react';
+import type { Candidate, CandidateIndexEntry, ElectionMeta, Seat, Voter } from '../services/firebase';
+import {
+  auditPostalAndPaperTallies,
+  reconcileTotalsFromSources,
+  submitPaperTallyBatch,
+} from '../services/firebase';
 
 export interface PaperTallyPanelProps {
   seats: Record<string, Seat>;
   candidates: Record<string, Candidate>;
   publishedTallies: Record<string, number>;
   paperTallies: Record<string, number>;
+  voters?: Record<string, Voter>;
+  candidateIndexMap?: CandidateIndexEntry[];
+  meta?: ElectionMeta;
   onNotify?: (text: string, tone: 'success' | 'error') => void;
 }
 
@@ -65,6 +72,9 @@ export default function PaperTallyPanel({
   candidates,
   publishedTallies,
   paperTallies,
+  voters = {},
+  candidateIndexMap = [],
+  meta,
   onNotify,
 }: PaperTallyPanelProps) {
   // Staged draft strings keyed by cand_id. Only modified candidates live in this map
@@ -72,6 +82,25 @@ export default function PaperTallyPanel({
   const [draftInputs, setDraftInputs] = useState<Record<string, string>>({});
   const [justSubmittedSeatIds, setJustSubmittedSeatIds] = useState<Record<string, boolean>>({});
   const [allSubmittedFlash, setAllSubmittedFlash] = useState<boolean>(false);
+  const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
+  const [confirmReconcile, setConfirmReconcile] = useState<boolean>(false);
+  const [isReconciling, setIsReconciling] = useState<boolean>(false);
+
+  const audit = useMemo(
+    () =>
+      auditPostalAndPaperTallies(
+        candidates,
+        seats,
+        voters,
+        candidateIndexMap,
+        paperTallies,
+        publishedTallies,
+        meta
+      ),
+    [candidates, seats, voters, candidateIndexMap, paperTallies, publishedTallies, meta]
+  );
+
+  const hasAuditSources = candidateIndexMap.length > 0;
 
   const sortedSeats = useMemo(
     () => Object.values(seats).sort((a, b) => a.order - b.order),
@@ -97,7 +126,9 @@ export default function PaperTallyPanel({
     Math.max(0, Math.floor(Number(publishedTallies[candId] || 0)));
 
   const getBaseVotes = (candId: string): number =>
-    Math.max(0, getPublishedTotal(candId) - getSavedPaper(candId));
+    hasAuditSources
+      ? Math.max(0, Math.floor(Number(audit.postalVotesByCandidate[candId] || 0)))
+      : Math.max(0, getPublishedTotal(candId) - getSavedPaper(candId));
 
   const getInputRaw = (candId: string): string =>
     Object.prototype.hasOwnProperty.call(draftInputs, candId)
@@ -215,26 +246,36 @@ export default function PaperTallyPanel({
     setDraftInputs({});
   };
 
-  const handleSubmitSeat = (seatId: string) => {
+  const handleSubmitSeat = async (seatId: string) => {
     const summary = seatSummaries.find((s) => s.seat.id === seatId);
-    if (!summary) return;
+    if (!summary || isSubmitting) return;
     if (summary.invalidCount > 0) {
       onNotify?.(`Enter valid non-negative numbers for ${summary.seat.title}.`, 'error');
       return;
     }
     if (summary.dirtyCount === 0) return;
 
-    const result = submitPaperTallyBatch(summary.pendingUpdates);
-    handleDiscardSeat(seatId);
-    flashSeatSaved(seatId);
-    const sign = result.netDelta > 0 ? `+${result.netDelta}` : `${result.netDelta}`;
-    onNotify?.(
-      `${summary.seat.title} updated live (${result.updatedCount} ${result.updatedCount === 1 ? 'candidate' : 'candidates'}, ${sign} paper votes).`,
-      'success'
-    );
+    setIsSubmitting(true);
+    try {
+      const result = await submitPaperTallyBatch(summary.pendingUpdates);
+      if (!result.success) {
+        onNotify?.(result.error || `Failed to update ${summary.seat.title}.`, 'error');
+        return;
+      }
+      handleDiscardSeat(seatId);
+      flashSeatSaved(seatId);
+      const sign = result.netDelta > 0 ? `+${result.netDelta}` : `${result.netDelta}`;
+      onNotify?.(
+        `${summary.seat.title} updated live (${result.updatedCount} ${result.updatedCount === 1 ? 'candidate' : 'candidates'}, ${sign} paper votes).`,
+        'success'
+      );
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
-  const handleSubmitAllSeats = () => {
+  const handleSubmitAllSeats = async () => {
+    if (isSubmitting) return;
     if (totalInvalidInputs > 0) {
       onNotify?.('Please fix blank or invalid candidate inputs before submitting all.', 'error');
       return;
@@ -246,18 +287,48 @@ export default function PaperTallyPanel({
       Object.assign(mergedUpdates, summary.pendingUpdates);
     });
 
-    const result = submitPaperTallyBatch(mergedUpdates);
-    const updatedSeatIds = dirtySeats.map((s) => s.seat.id);
-    setDraftInputs({});
-    updatedSeatIds.forEach(flashSeatSaved);
-    setAllSubmittedFlash(true);
-    window.setTimeout(() => setAllSubmittedFlash(false), 2600);
+    setIsSubmitting(true);
+    try {
+      const result = await submitPaperTallyBatch(mergedUpdates);
+      if (!result.success) {
+        onNotify?.(result.error || 'Failed to publish paper tallies.', 'error');
+        return;
+      }
+      const updatedSeatIds = dirtySeats.map((s) => s.seat.id);
+      setDraftInputs({});
+      updatedSeatIds.forEach(flashSeatSaved);
+      setAllSubmittedFlash(true);
+      window.setTimeout(() => setAllSubmittedFlash(false), 2600);
 
-    const sign = result.netDelta > 0 ? `+${result.netDelta}` : `${result.netDelta}`;
-    onNotify?.(
-      `Published ${updatedSeatIds.length} ${updatedSeatIds.length === 1 ? 'seat' : 'seats'} live (${result.updatedCount} candidates, ${sign} paper votes).`,
-      'success'
-    );
+      const sign = result.netDelta > 0 ? `+${result.netDelta}` : `${result.netDelta}`;
+      onNotify?.(
+        `Published ${updatedSeatIds.length} ${updatedSeatIds.length === 1 ? 'seat' : 'seats'} live (${result.updatedCount} candidates, ${sign} paper votes).`,
+        'success'
+      );
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleReconcile = async () => {
+    if (isReconciling) return;
+    setIsReconciling(true);
+    try {
+      const res = await reconcileTotalsFromSources();
+      setConfirmReconcile(false);
+      if (!res.success) {
+        onNotify?.(res.error || 'Failed to sync totals from Firebase.', 'error');
+        return;
+      }
+      onNotify?.(
+        res.repairedCount > 0
+          ? `Synced ${res.repairedCount} ${res.repairedCount === 1 ? 'candidate' : 'candidates'} from paper_tallies + postal ballots.`
+          : 'All totals already match paper_tallies + postal ballots.',
+        'success'
+      );
+    } finally {
+      setIsReconciling(false);
+    }
   };
 
   return (
@@ -308,16 +379,87 @@ export default function PaperTallyPanel({
           <button
             type="button"
             onClick={handleSubmitAllSeats}
-            disabled={dirtySeats.length === 0 || totalInvalidInputs > 0}
+            disabled={dirtySeats.length === 0 || totalInvalidInputs > 0 || isSubmitting}
             className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-[#C8372D] to-[#E87A3E] hover:brightness-110 disabled:opacity-35 disabled:cursor-not-allowed text-xs font-semibold text-white transition-all flex items-center gap-1.5 cursor-pointer border border-white/15"
           >
-            <Send className="w-3.5 h-3.5" />
+            {isSubmitting ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
             <span>
-              Submit All Seats{dirtySeats.length > 0 ? ` (${dirtySeats.length})` : ''}
+              {isSubmitting ? 'Saving...' : `Submit All Seats${dirtySeats.length > 0 ? ` (${dirtySeats.length})` : ''}`}
             </span>
           </button>
         </div>
       </div>
+
+      {/* Tally Integrity Check & Safe Reconcile Strip */}
+      {hasAuditSources && (
+        <div
+          className={`rounded-2xl border px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+            audit.inSync
+              ? 'bg-emerald-500/[0.06] border-emerald-400/25 text-emerald-200'
+              : 'bg-amber-500/[0.08] border-amber-400/40 text-amber-100'
+          }`}
+        >
+          <div className="flex items-start sm:items-center gap-2.5 min-w-0">
+            {audit.inSync ? (
+              <ShieldCheck className="w-4 h-4 text-emerald-300 shrink-0 mt-0.5 sm:mt-0" />
+            ) : (
+              <AlertTriangle className="w-4 h-4 text-amber-300 shrink-0 mt-0.5 sm:mt-0" />
+            )}
+            <div className="text-xs leading-snug">
+              {audit.inSync ? (
+                <span>
+                  Totals verified: <strong className="text-white">published_tallies</strong> matches{' '}
+                  <strong className="text-white">paper_tallies + {audit.totalPostalBallotsCast} postal ballots</strong>.
+                </span>
+              ) : (
+                <span>
+                  Detected <strong className="text-amber-300">{audit.drifts.length}</strong>{' '}
+                  {audit.drifts.length === 1 ? 'candidate' : 'candidates'} where published totals differ from{' '}
+                  <strong className="text-white">paper_tallies + decoded postal ballots</strong>
+                  {audit.totalPostalBallotsCast !== audit.metaPostalBallotsCast
+                    ? ` (postal voter count: ${audit.totalPostalBallotsCast} cast vs ${audit.metaPostalBallotsCast} in meta)`
+                    : ''}
+                  .
+                </span>
+              )}
+            </div>
+          </div>
+
+          {!audit.inSync && (
+            <div className="flex items-center gap-2 shrink-0">
+              {confirmReconcile ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmReconcile(false)}
+                    disabled={isReconciling}
+                    className="px-3 py-1.5 rounded-lg border border-white/20 bg-white/[0.06] hover:bg-white/[0.12] text-[11px] font-semibold text-slate-200 cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleReconcile}
+                    disabled={isReconciling}
+                    className="px-3 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-[#0B0F17] text-[11px] font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                  >
+                    {isReconciling ? <RefreshCw className="w-3 h-3 animate-spin" /> : <Check className="w-3 h-3" />}
+                    <span>{isReconciling ? 'Syncing...' : 'Confirm Sync'}</span>
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setConfirmReconcile(true)}
+                  className="px-3 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/50 text-amber-200 text-[11px] font-semibold cursor-pointer whitespace-nowrap"
+                >
+                  Sync Totals from Paper + Postal
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Seat Cards Grid */}
       {sortedSeats.length === 0 ? (
@@ -439,7 +581,8 @@ export default function PaperTallyPanel({
                                 {cand.name}
                               </p>
                               <p className="text-[10px] font-tabular text-slate-400">
-                                Postal/Base: <span className="text-slate-200">{baseVotes}</span>
+                                {hasAuditSources ? 'Postal' : 'Postal/Base'}:{' '}
+                                <span className="text-[#F9DC6C]">{baseVotes}</span>
                                 <span className="mx-1.5 text-white/20">·</span>
                                 Saved Paper: <span className="text-slate-200">{savedPaper}</span>
                               </p>
@@ -515,11 +658,11 @@ export default function PaperTallyPanel({
                   <button
                     type="button"
                     onClick={() => handleSubmitSeat(seat.id)}
-                    disabled={!isDirty || invalidCount > 0}
+                    disabled={!isDirty || invalidCount > 0 || isSubmitting}
                     className="px-4 py-2 rounded-xl bg-gradient-to-r from-[#C8372D] to-[#E87A3E] hover:brightness-110 disabled:opacity-30 disabled:cursor-not-allowed text-xs font-semibold text-white transition-all flex items-center gap-1.5 cursor-pointer border border-white/15"
                   >
-                    <Send className="w-3.5 h-3.5" />
-                    <span>Submit Seat</span>
+                    {isSubmitting ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
+                    <span>{isSubmitting ? 'Saving...' : 'Submit Seat'}</span>
                   </button>
                 </div>
               </div>

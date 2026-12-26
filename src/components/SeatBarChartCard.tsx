@@ -79,6 +79,7 @@ export interface SeatBarChartCardProps {
   candidates: Record<string, Candidate>;
   publishedTallies: Record<string, number>;
   postalVotesByCandidate?: Record<string, number>;
+  paperTallies?: Record<string, number>;
   totalRegisteredVoters: number;
   onSelectCandidate: (cand: Candidate, votes: number) => void;
   compact?: boolean;
@@ -91,6 +92,7 @@ export default function SeatBarChartCard({
   candidates,
   publishedTallies,
   postalVotesByCandidate = {},
+  paperTallies,
   totalRegisteredVoters,
   onSelectCandidate,
   compact = false,
@@ -102,13 +104,24 @@ export default function SeatBarChartCard({
   const seatCandidates = Object.values(candidates).filter(
     (c) => c.seat_id === seat.id
   );
+  const hasPaperSource = Boolean(paperTallies && Object.keys(paperTallies).length > 0);
+  const getCandidateVotes = (candId: string) => {
+    const rawPostal = Math.max(0, Number(postalVotesByCandidate[candId] || 0));
+    const rawPaper = Math.max(0, Number(paperTallies?.[candId] || 0));
+    const rawPublished = Math.max(0, Number(publishedTallies[candId] || 0));
+    const postalVotes = hasPaperSource ? rawPostal : Math.min(rawPublished, rawPostal);
+    const inPersonVotes = hasPaperSource ? rawPaper : Math.max(0, rawPublished - postalVotes);
+    const totalVotes = hasPaperSource ? postalVotes + inPersonVotes : rawPublished;
+    return { postalVotes, inPersonVotes, totalVotes };
+  };
+
   const seatTotalVotes = seatCandidates.reduce(
-    (sum, c) => sum + Math.max(0, Number(publishedTallies[c.id] || 0)),
+    (sum, c) => sum + getCandidateVotes(c.id).totalVotes,
     0
   );
 
   const sorted = [...seatCandidates].sort(
-    (a, b) => (publishedTallies[b.id] || 0) - (publishedTallies[a.id] || 0)
+    (a, b) => getCandidateVotes(b.id).totalVotes - getCandidateVotes(a.id).totalVotes
   );
   const rankMap = new Map<string, number>();
   sorted.forEach((c, idx) => rankMap.set(c.id, idx));
@@ -156,6 +169,7 @@ export default function SeatBarChartCard({
         candidates: seatCandidates,
         publishedTallies,
         postalVotesByCandidate,
+        paperTallies,
         totalRegisteredVoters: denominator,
       });
       const url = URL.createObjectURL(blob);
@@ -254,10 +268,7 @@ export default function SeatBarChartCard({
               className={`min-w-full w-max mx-auto flex items-end justify-center ${rowGapClass} px-1`}
             >
               {podiumList.map((cand) => {
-                const totalVotes = Math.max(0, Number(publishedTallies[cand.id] || 0));
-                const rawPostal = Math.max(0, Number(postalVotesByCandidate[cand.id] || 0));
-                const postalVotes = Math.min(totalVotes, rawPostal);
-                const inPersonVotes = Math.max(0, totalVotes - postalVotes);
+                const { totalVotes, postalVotes, inPersonVotes } = getCandidateVotes(cand.id);
                 const rank = rankMap.get(cand.id) ?? 99;
                 const medalRing = isClosed && rank >= 0 && rank < 3 ? MEDAL_RINGS[rank] : undefined;
 

@@ -5,7 +5,7 @@
 
 import { initializeApp } from 'firebase/app';
 import { getAuth } from 'firebase/auth';
-import { getDatabase, ref, set, onValue, remove } from 'firebase/database';
+import { getDatabase, ref, set, onValue, remove, update, runTransaction, get } from 'firebase/database';
 import { getAnalytics, isSupported } from 'firebase/analytics';
 import firebaseConfig from '../../firebase-applet-config.json';
 
@@ -456,41 +456,78 @@ let cachedEvmPendingTallies: Record<string, number> = loadStorage('kyc_election_
 let cachedPaperTallies: Record<string, number> = loadStorage('kyc_election_paper_tallies', {});
 let cachedBoothSession: BoothSession = loadStorage('kyc_election_booth_session', DEFAULT_BOOTH_SESSION);
 
-function normalizeIndexMapSnapshot(val: any): CandidateIndexEntry[] {
-  const list: CandidateIndexEntry[] = Array.isArray(val) ? val.filter(Boolean) : Object.values(val || {});
-  return [...list].sort((a, b) => a.index - b.index);
+// Tracks which RTDB nodes have actually returned at least one snapshot from the server
+// so unhydrated local defaults NEVER overwrite live server data.
+const hydratedNodes = new Set<string>();
+
+/**
+ * Atomic numeric increment/decrement on a single RTDB leaf path using runTransaction.
+ * Clamps result to >= 0 so counts never go negative.
+ */
+async function adjustCounterTx(path: string, delta: number): Promise<number> {
+  if (!delta) return 0;
+  const result = await runTransaction(ref(rtdb, path), (current) => {
+    const base = typeof current === 'number' && Number.isFinite(current) ? current : Number(current) || 0;
+    return Math.max(0, Math.floor(base + delta));
+  });
+  return Number(result.snapshot.val() || 0);
 }
 
+function normalizeIndexMapSnapshot(val: any): CandidateIndexEntry[] {
+  const list: CandidateIndexEntry[] = Array.isArray(val) ? val.filter(Boolean) : Object.values(val || {});
+  return [...list]
+    .filter((e) => e && typeof e.index === 'number' && e.cand_id)
+    .sort((a, b) => a.index - b.index);
+}
+
+/**
+ * Keeps `candidate_index_map` strictly append-only and immutable per slot index.
+ * - Existing `{ index, cand_id }` assignments are NEVER shifted or reordered.
+ * - Writes to RTDB ONLY when `persistToRTDB` is true AND `candidate_index_map` has already hydrated.
+ */
 function ensureCandidateIndexMapSync(candidatesMap: Record<string, Candidate>, persistToRTDB = false): CandidateIndexEntry[] {
   let changed = false;
   const map: CandidateIndexEntry[] = cachedCandidateIndexMap.map(entry => ({ ...entry }));
+  const newEntries: CandidateIndexEntry[] = [];
   let maxIdx = map.reduce((max, e) => Math.max(max, e.index), -1);
 
-  Object.values(candidatesMap).forEach(cand => {
-    const existing = map.find(e => e.cand_id === cand.id && !deletedCandidateIds.has(cand.id));
-    if (existing) {
-      if (existing.cand_number !== cand.button_no || !existing.active) {
-        existing.cand_number = cand.button_no;
-        existing.active = true;
+  Object.values(candidatesMap)
+    .sort((a, b) => a.button_no - b.button_no)
+    .forEach(cand => {
+      if (deletedCandidateIds.has(cand.id)) return;
+      const existing = map.find(e => e.cand_id === cand.id);
+      if (existing) {
+        if (existing.cand_number !== cand.button_no || !existing.active) {
+          existing.cand_number = cand.button_no;
+          existing.active = true;
+          changed = true;
+        }
+      } else {
+        maxIdx += 1;
+        const added: CandidateIndexEntry = {
+          index: maxIdx,
+          cand_number: cand.button_no,
+          cand_id: cand.id,
+          active: true,
+        };
+        map.push(added);
+        newEntries.push(added);
         changed = true;
       }
-    } else {
-      maxIdx += 1;
-      map.push({
-        index: maxIdx,
-        cand_number: cand.button_no,
-        cand_id: cand.id,
-        active: true,
-      });
-      changed = true;
-    }
-  });
+    });
 
   if (changed) {
     cachedCandidateIndexMap = map;
     saveLocalStorage('kyc_election_candidate_index_map', map);
-    if (persistToRTDB) {
-      set(ref(rtdb, 'candidate_index_map'), map).catch(e => console.error(e));
+    if (persistToRTDB && hydratedNodes.has('candidate_index_map')) {
+      const updates: Record<string, any> = {};
+      map.forEach((entry) => {
+        updates[String(entry.index)] = entry;
+      });
+      // Update only targeted slots so we never blow away concurrent additions from another admin
+      if (newEntries.length > 0 || map.length > 0) {
+        update(ref(rtdb, 'candidate_index_map'), updates).catch(e => console.error(e));
+      }
     }
   }
   return map;
@@ -499,6 +536,7 @@ function ensureCandidateIndexMapSync(candidatesMap: Record<string, Candidate>, p
 export function initRTDBSync() {
   try {
     onValue(ref(rtdb, 'seats'), (snapshot) => {
+      hydratedNodes.add('seats');
       const val = snapshot.val();
       if (val) {
         const filtered: Record<string, Seat> = {};
@@ -507,12 +545,11 @@ export function initRTDBSync() {
         });
         cachedSeats = filtered;
         saveLocalStorage('kyc_election_seats', filtered);
-      } else if (!localStorage.getItem('kyc_election_seats') && deletedSeatIds.size === 0) {
-        set(ref(rtdb, 'seats'), DEFAULT_SEATS).catch(() => {});
       }
     });
 
     onValue(ref(rtdb, 'candidates'), (snapshot) => {
+      hydratedNodes.add('candidates');
       const val = snapshot.val();
       if (val) {
         const filtered: Record<string, Candidate> = {};
@@ -521,13 +558,14 @@ export function initRTDBSync() {
         });
         cachedCandidates = filtered;
         saveLocalStorage('kyc_election_candidates', filtered);
-        ensureCandidateIndexMapSync(filtered, false);
-      } else if (!localStorage.getItem('kyc_election_candidates') && deletedCandidateIds.size === 0) {
-        set(ref(rtdb, 'candidates'), DEFAULT_CANDIDATES).catch(() => {});
+        if (hydratedNodes.has('candidate_index_map')) {
+          ensureCandidateIndexMapSync(filtered, false);
+        }
       }
     });
 
     onValue(ref(rtdb, 'candidate_index_map'), (snapshot) => {
+      hydratedNodes.add('candidate_index_map');
       const val = snapshot.val();
       if (val) {
         const normalized = normalizeIndexMapSnapshot(val).map(entry =>
@@ -535,69 +573,61 @@ export function initRTDBSync() {
         );
         cachedCandidateIndexMap = normalized;
         saveLocalStorage('kyc_election_candidate_index_map', normalized);
-      } else if (!localStorage.getItem('kyc_election_candidate_index_map')) {
-        const initialMap = buildDefaultCandidateIndexMap(cachedCandidates);
-        cachedCandidateIndexMap = initialMap;
-        saveLocalStorage('kyc_election_candidate_index_map', initialMap);
-        set(ref(rtdb, 'candidate_index_map'), initialMap).catch(() => {});
       }
     });
 
     onValue(ref(rtdb, 'voters'), (snapshot) => {
+      hydratedNodes.add('voters');
       const val = snapshot.val();
       if (val) {
-        const { postal, inPerson, migrated } = normalizeVotersTree(val);
+        // Strictly read & normalize in memory — NEVER auto-write back the whole voters tree
+        // inside an onValue listener (prevents concurrent client write-back races!).
+        const { postal, inPerson } = normalizeVotersTree(val);
         cachedPostalVoters = postal;
         cachedInPersonVotes = inPerson;
         saveLocalStorage('kyc_election_postal_voters', postal);
         saveLocalStorage('kyc_election_in_person_votes', inPerson);
         saveLocalStorage('kyc_election_voters', postal);
-        if (migrated) {
-          set(ref(rtdb, 'voters'), { postal, 'in-person': inPerson }).catch(() => {});
-        }
-      } else if (!localStorage.getItem('kyc_election_postal_voters') && deletedVoterIds.size === 0) {
-        set(ref(rtdb, 'voters'), {
-          postal: DEFAULT_POSTAL_VOTERS,
-          'in-person': DEFAULT_IN_PERSON_VOTES,
-        }).catch(() => {});
       }
     });
 
     onValue(ref(rtdb, 'meta'), (snapshot) => {
+      hydratedNodes.add('meta');
       const val = snapshot.val();
       if (val) {
-        const { meta: cleanMeta, migrated } = normalizeMetaRecord(val);
+        // Strictly read & normalize in memory — never push full meta back from a listener.
+        const { meta: cleanMeta } = normalizeMetaRecord(val);
         cachedMeta = cleanMeta;
         saveLocalStorage('kyc_election_meta', cleanMeta);
-        if (migrated) {
-          set(ref(rtdb, 'meta'), cleanMeta).catch(() => {});
-        }
-      } else if (!localStorage.getItem('kyc_election_meta')) {
-        set(ref(rtdb, 'meta'), DEFAULT_META).catch(() => {});
       }
     });
 
     onValue(ref(rtdb, 'live_tallies'), (snapshot) => {
+      hydratedNodes.add('live_tallies');
       const val = snapshot.val();
-      if (val) {
+      if (val && typeof val === 'object') {
         cachedLiveTallies = val;
         saveLocalStorage('kyc_election_live_tallies', val);
-      } else if (!localStorage.getItem('kyc_election_live_tallies')) {
-        set(ref(rtdb, 'live_tallies'), DEFAULT_LIVE_TALLIES).catch(() => {});
+      } else {
+        cachedLiveTallies = {};
+        saveLocalStorage('kyc_election_live_tallies', {});
       }
     });
 
     onValue(ref(rtdb, 'published_tallies'), (snapshot) => {
+      hydratedNodes.add('published_tallies');
       const val = snapshot.val();
-      if (val) {
+      if (val && typeof val === 'object') {
         cachedPublishedTallies = val;
         saveLocalStorage('kyc_election_published_tallies', val);
-      } else if (!localStorage.getItem('kyc_election_published_tallies')) {
-        set(ref(rtdb, 'published_tallies'), DEFAULT_PUBLISHED_TALLIES).catch(() => {});
+      } else {
+        cachedPublishedTallies = {};
+        saveLocalStorage('kyc_election_published_tallies', {});
       }
     });
 
     onValue(ref(rtdb, 'evm_pending_tallies'), (snapshot) => {
+      hydratedNodes.add('evm_pending_tallies');
       const val = snapshot.val();
       if (val && typeof val === 'object') {
         cachedEvmPendingTallies = val;
@@ -609,6 +639,7 @@ export function initRTDBSync() {
     });
 
     onValue(ref(rtdb, 'paper_tallies'), (snapshot) => {
+      hydratedNodes.add('paper_tallies');
       const val = snapshot.val();
       if (val && typeof val === 'object') {
         cachedPaperTallies = val;
@@ -620,12 +651,11 @@ export function initRTDBSync() {
     });
 
     onValue(ref(rtdb, 'booth_session'), (snapshot) => {
+      hydratedNodes.add('booth_session');
       const val = snapshot.val();
       if (val) {
         cachedBoothSession = val;
         saveLocalStorage('kyc_election_booth_session', val);
-      } else if (!localStorage.getItem('kyc_election_booth_session')) {
-        set(ref(rtdb, 'booth_session'), DEFAULT_BOOTH_SESSION).catch(() => {});
       }
     });
   } catch (e) {
@@ -635,25 +665,51 @@ export function initRTDBSync() {
 
 initRTDBSync();
 
+/**
+ * Non-destructive RTDB seed sync: ONLY populates nodes that are currently empty on Firebase
+ * so a stale browser localStorage cache can NEVER overwrite existing live votes.
+ */
 export async function syncLocalDataToRTDB(): Promise<{ success: boolean; error?: string; details?: string }> {
   try {
     await set(ref(rtdb, '_test_ping'), { time: new Date().toISOString() });
 
-    await set(ref(rtdb, 'seats'), cachedSeats);
-    await set(ref(rtdb, 'candidates'), cachedCandidates);
-    await set(ref(rtdb, 'candidate_index_map'), cachedCandidateIndexMap);
-    await set(ref(rtdb, 'voters'), {
-      postal: cachedPostalVoters,
-      'in-person': cachedInPersonVotes,
-    });
-    await set(ref(rtdb, 'meta'), cachedMeta);
-    await set(ref(rtdb, 'live_tallies'), cachedLiveTallies);
-    await set(ref(rtdb, 'published_tallies'), cachedPublishedTallies);
-    await set(ref(rtdb, 'evm_pending_tallies'), cachedEvmPendingTallies);
-    await set(ref(rtdb, 'paper_tallies'), cachedPaperTallies);
-    await set(ref(rtdb, 'booth_session'), cachedBoothSession);
+    const nodeEntries: Array<[string, any]> = [
+      ['seats', cachedSeats],
+      ['candidates', cachedCandidates],
+      ['candidate_index_map', cachedCandidateIndexMap],
+      ['voters', { postal: cachedPostalVoters, 'in-person': cachedInPersonVotes }],
+      ['meta', cachedMeta],
+      ['live_tallies', cachedLiveTallies],
+      ['published_tallies', cachedPublishedTallies],
+      ['evm_pending_tallies', cachedEvmPendingTallies],
+      ['paper_tallies', cachedPaperTallies],
+      ['booth_session', cachedBoothSession],
+    ];
 
-    return { success: true };
+    const skipped: string[] = [];
+    const written: string[] = [];
+
+    for (const [node, payload] of nodeEntries) {
+      const snap = await get(ref(rtdb, node));
+      if (snap.exists()) {
+        skipped.push(node);
+      } else {
+        await set(ref(rtdb, node), payload);
+        written.push(node);
+      }
+    }
+
+    if (written.length === 0 && skipped.length > 0) {
+      return {
+        success: true,
+        details: 'Connection verified. Existing live Firebase data was preserved (nothing overwritten).',
+      };
+    }
+
+    return {
+      success: true,
+      details: `Initialized empty nodes: ${written.join(', ')}. Preserved existing: ${skipped.join(', ') || 'none'}.`,
+    };
   } catch (e: any) {
     console.error('RTDB sync failed:', e);
     return {
@@ -721,21 +777,17 @@ export function saveElectionMeta(meta: ElectionMeta): void {
 }
 
 export function updateTotalVoters(totalVoters: number): void {
-  const current = getElectionMeta();
   const safeCount = Math.max(0, Math.floor(Number.isFinite(totalVoters) ? totalVoters : 0));
-  saveElectionMeta({
-    ...current,
-    total_voters: safeCount,
-  });
+  cachedMeta = { ...cachedMeta, total_voters: safeCount };
+  saveLocalStorage('kyc_election_meta', cachedMeta);
+  update(ref(rtdb, 'meta'), { total_voters: safeCount }).catch(e => console.error(e));
 }
 
 export function updateInPersonVotesCast(inPersonCast: number): void {
-  const current = getElectionMeta();
   const safeCount = Math.max(0, Math.floor(Number.isFinite(inPersonCast) ? inPersonCast : 0));
-  saveElectionMeta({
-    ...current,
-    in_person_votes_cast: safeCount,
-  });
+  cachedMeta = { ...cachedMeta, in_person_votes_cast: safeCount };
+  saveLocalStorage('kyc_election_meta', cachedMeta);
+  update(ref(rtdb, 'meta'), { in_person_votes_cast: safeCount }).catch(e => console.error(e));
 }
 
 /**
@@ -773,12 +825,13 @@ export function computePostalVotesByCandidate(
 }
 
 export function updateAdminSecurity(pin: string, sQuestion?: string): void {
-  const current = getElectionMeta();
-  saveElectionMeta({
-    ...current,
+  const patch: Partial<ElectionMeta> = {
     pin: pin.trim(),
     ...(typeof sQuestion === 'string' ? { s_question: sQuestion.trim() } : {}),
-  });
+  };
+  cachedMeta = { ...cachedMeta, ...patch };
+  saveLocalStorage('kyc_election_meta', cachedMeta);
+  update(ref(rtdb, 'meta'), patch).catch(e => console.error(e));
 }
 
 export function getLiveTallies(): Record<string, number> {
@@ -798,58 +851,220 @@ export function getPaperTallies(): Record<string, number> {
 }
 
 /**
- * Commits exact manual paper-ballot vote counts for one or more candidates in a single batch.
- * Applies ONLY the delta (newPaper - previousPaper) to both `live_tallies` and `published_tallies`
- * so postal votes (and any test EVM votes) stay untouched while live bars update immediately.
+ * Commits exact manual paper-ballot vote counts using ATOMIC per-candidate RTDB transactions.
+ * Reads the TRUE server `paper_tallies/{candId}` value inside `runTransaction()` and applies
+ * only that exact server-authoritative delta to `live_tallies/{candId}` and `published_tallies/{candId}`.
+ * Postal votes and unrelated seats/candidates can NEVER be overwritten.
  */
-export function submitPaperTallyBatch(
+export async function submitPaperTallyBatch(
   updates: Record<string, number>
-): { success: boolean; updatedCount: number; netDelta: number } {
+): Promise<{ success: boolean; updatedCount: number; netDelta: number; error?: string }> {
   const entries = Object.entries(updates);
   if (entries.length === 0) {
     return { success: true, updatedCount: 0, netDelta: 0 };
   }
 
-  const paper = { ...getPaperTallies() };
-  const live = { ...getLiveTallies() };
-  const published = { ...getPublishedTallies() };
+  try {
+    let updatedCount = 0;
+    let netDelta = 0;
 
-  let updatedCount = 0;
-  let netDelta = 0;
+    await Promise.all(
+      entries.map(async ([candId, rawVal]) => {
+        const nextCount = Math.max(0, Math.floor(Number.isFinite(rawVal) ? rawVal : 0));
+        let serverPrev = 0;
 
-  entries.forEach(([candId, rawVal]) => {
-    const nextCount = Math.max(0, Math.floor(Number.isFinite(rawVal) ? rawVal : 0));
-    const prevCount = Math.max(0, Math.floor(Number(paper[candId] || 0)));
-    const delta = nextCount - prevCount;
+        // Atomic per-candidate transaction captures the real previous server count
+        await runTransaction(ref(rtdb, `paper_tallies/${candId}`), (current) => {
+          serverPrev = Math.max(0, Math.floor(Number(current) || 0));
+          return nextCount;
+        });
 
-    if (delta !== 0 || paper[candId] === undefined) {
-      paper[candId] = nextCount;
-      if (delta !== 0) {
-        live[candId] = Math.max(0, (Number(live[candId]) || 0) + delta);
-        published[candId] = Math.max(0, (Number(published[candId]) || 0) + delta);
-        netDelta += delta;
-      }
-      updatedCount += 1;
+        const delta = nextCount - serverPrev;
+        cachedPaperTallies = { ...cachedPaperTallies, [candId]: nextCount };
+
+        if (delta !== 0) {
+          const [newLive, newPub] = await Promise.all([
+            adjustCounterTx(`live_tallies/${candId}`, delta),
+            adjustCounterTx(`published_tallies/${candId}`, delta),
+          ]);
+          cachedLiveTallies = { ...cachedLiveTallies, [candId]: newLive };
+          cachedPublishedTallies = { ...cachedPublishedTallies, [candId]: newPub };
+          netDelta += delta;
+        }
+        updatedCount += 1;
+      })
+    );
+
+    saveLocalStorage('kyc_election_paper_tallies', cachedPaperTallies);
+    saveLocalStorage('kyc_election_live_tallies', cachedLiveTallies);
+    saveLocalStorage('kyc_election_published_tallies', cachedPublishedTallies);
+
+    return { success: true, updatedCount, netDelta };
+  } catch (e: any) {
+    console.error('submitPaperTallyBatch error:', e);
+    return {
+      success: false,
+      updatedCount: 0,
+      netDelta: 0,
+      error: e?.message || 'Failed to save paper tally to Firebase.',
+    };
+  }
+}
+
+export interface TallyDriftItem {
+  candId: string;
+  name: string;
+  seatTitle: string;
+  paperVotes: number;
+  postalVotes: number;
+  expectedTotal: number;
+  currentPublished: number;
+  drift: number;
+}
+
+export interface TallyAuditReport {
+  drifts: TallyDriftItem[];
+  totalPostalBallotsCast: number;
+  metaPostalBallotsCast: number;
+  postalVotesByCandidate: Record<string, number>;
+  inSync: boolean;
+}
+
+/**
+ * Compares `published_tallies` against the true authoritative sum:
+ * `paper_tallies[candId] + decoded postalVotes[candId]` for every candidate.
+ */
+export function auditPostalAndPaperTallies(
+  candidatesMap: Record<string, Candidate>,
+  seatsMap: Record<string, Seat>,
+  postalVotersMap: Record<string, Voter>,
+  indexMap: CandidateIndexEntry[],
+  paperMap: Record<string, number>,
+  publishedMap: Record<string, number>,
+  metaOverride?: ElectionMeta
+): TallyAuditReport {
+  const postalVotesByCandidate = computePostalVotesByCandidate(postalVotersMap, indexMap);
+  const drifts: TallyDriftItem[] = [];
+
+  Object.values(candidatesMap).forEach((cand) => {
+    const paperVotes = Math.max(0, Math.floor(Number(paperMap[cand.id] || 0)));
+    const postalVotes = Math.max(0, Math.floor(Number(postalVotesByCandidate[cand.id] || 0)));
+    const expectedTotal = paperVotes + postalVotes;
+    const currentPublished = Math.max(0, Math.floor(Number(publishedMap[cand.id] || 0)));
+    const drift = currentPublished - expectedTotal;
+    if (drift !== 0) {
+      drifts.push({
+        candId: cand.id,
+        name: cand.name,
+        seatTitle: seatsMap[cand.seat_id]?.title || cand.seat_id,
+        paperVotes,
+        postalVotes,
+        expectedTotal,
+        currentPublished,
+        drift,
+      });
     }
   });
 
-  if (updatedCount === 0) {
-    return { success: true, updatedCount: 0, netDelta: 0 };
+  const totalPostalBallotsCast = Object.values(postalVotersMap || {}).filter(
+    (v) => v && v.has_voted
+  ).length;
+  const metaPostalBallotsCast = (metaOverride || getElectionMeta()).total_postal_ballots_cast;
+
+  return {
+    drifts,
+    totalPostalBallotsCast,
+    metaPostalBallotsCast,
+    postalVotesByCandidate,
+    inSync: drifts.length === 0 && totalPostalBallotsCast === metaPostalBallotsCast,
+  };
+}
+
+/**
+ * Fetches FRESH snapshots from Firebase RTDB and recalculates `live_tallies`, `published_tallies`,
+ * and postal counter metadata STRICTLY from `paper_tallies + decoded voters/postal`.
+ * Never alters `paper_tallies`, `voters/postal`, or `candidate_index_map`.
+ */
+export async function reconcileTotalsFromSources(): Promise<{
+  success: boolean;
+  repairedCount: number;
+  error?: string;
+}> {
+  try {
+    const [candSnap, indexSnap, postalSnap, paperSnap, pubSnap] = await Promise.all([
+      get(ref(rtdb, 'candidates')),
+      get(ref(rtdb, 'candidate_index_map')),
+      get(ref(rtdb, 'voters/postal')),
+      get(ref(rtdb, 'paper_tallies')),
+      get(ref(rtdb, 'published_tallies')),
+    ]);
+
+    const candidatesMap: Record<string, Candidate> = candSnap.val() || {};
+    const indexMap = normalizeIndexMapSnapshot(indexSnap.val() || []);
+    const postalMap: Record<string, Voter> = postalSnap.val() || {};
+    const paperMap: Record<string, number> = paperSnap.val() || {};
+    const currentPublished: Record<string, number> = pubSnap.val() || {};
+
+    if (indexMap.length === 0) {
+      return {
+        success: false,
+        repairedCount: 0,
+        error: 'candidate_index_map is missing in Firebase; aborted to protect postal ballots.',
+      };
+    }
+
+    const postalCounts = computePostalVotesByCandidate(postalMap, indexMap);
+    const livePatch: Record<string, number> = {};
+    const publishedPatch: Record<string, number> = {};
+    let repairedCount = 0;
+
+    Object.keys(candidatesMap).forEach((candId) => {
+      const paperVotes = Math.max(0, Math.floor(Number(paperMap[candId] || 0)));
+      const postalVotes = Math.max(0, Math.floor(Number(postalCounts[candId] || 0)));
+      const exactTotal = paperVotes + postalVotes;
+      livePatch[candId] = exactTotal;
+      publishedPatch[candId] = exactTotal;
+      if (Math.max(0, Math.floor(Number(currentPublished[candId] || 0))) !== exactTotal) {
+        repairedCount += 1;
+      }
+    });
+
+    const exactPostalVotersCast = Object.values(postalMap).filter((v) => v && v.has_voted).length;
+    const inPersonCast =
+      typeof cachedMeta.in_person_votes_cast === 'number'
+        ? Math.max(0, cachedMeta.in_person_votes_cast)
+        : Object.keys(cachedInPersonVotes).length;
+
+    await Promise.all([
+      update(ref(rtdb, 'live_tallies'), livePatch),
+      update(ref(rtdb, 'published_tallies'), publishedPatch),
+      update(ref(rtdb, 'meta'), {
+        total_postal_ballots_cast: exactPostalVotersCast,
+        total_ballots_cast: exactPostalVotersCast + inPersonCast,
+      }),
+    ]);
+
+    cachedLiveTallies = { ...cachedLiveTallies, ...livePatch };
+    cachedPublishedTallies = { ...cachedPublishedTallies, ...publishedPatch };
+    cachedMeta = {
+      ...cachedMeta,
+      total_postal_ballots_cast: exactPostalVotersCast,
+      total_ballots_cast: exactPostalVotersCast + inPersonCast,
+    };
+
+    saveLocalStorage('kyc_election_live_tallies', cachedLiveTallies);
+    saveLocalStorage('kyc_election_published_tallies', cachedPublishedTallies);
+    saveLocalStorage('kyc_election_meta', cachedMeta);
+
+    return { success: true, repairedCount };
+  } catch (e: any) {
+    console.error('reconcileTotalsFromSources error:', e);
+    return {
+      success: false,
+      repairedCount: 0,
+      error: e?.message || 'Could not reconcile tallies from Firebase.',
+    };
   }
-
-  cachedPaperTallies = paper;
-  cachedLiveTallies = live;
-  cachedPublishedTallies = published;
-
-  saveLocalStorage('kyc_election_paper_tallies', paper);
-  saveLocalStorage('kyc_election_live_tallies', live);
-  saveLocalStorage('kyc_election_published_tallies', published);
-
-  set(ref(rtdb, 'paper_tallies'), paper).catch(e => console.error(e));
-  set(ref(rtdb, 'live_tallies'), live).catch(e => console.error(e));
-  set(ref(rtdb, 'published_tallies'), published).catch(e => console.error(e));
-
-  return { success: true, updatedCount, netDelta };
 }
 
 export function getBoothSession(): BoothSession {
@@ -928,21 +1143,33 @@ export function deleteCandidate(candId: string): void {
   window.dispatchEvent(new Event('storage_updated'));
 }
 
-// CRUD for Registered Postal Voters (`voters/postal/{id}`)
+// CRUD for Registered Postal Voters (`voters/postal/{id}`) — STRICT PER-LEAF writes (never overwrites sibling voters!)
 export function addVoterRecord(voter: Voter): void {
   deletedVoterIds.delete(voter.id);
   const { voter: cleanVoter } = normalizeVoterRecord({ ...voter, is_postal: true });
-  const voters = { ...getPostalVoters(), [cleanVoter.id]: cleanVoter };
-  savePostalVoters(voters);
+  cachedPostalVoters = { ...getPostalVoters(), [cleanVoter.id]: cleanVoter };
+  saveLocalStorage('kyc_election_postal_voters', cachedPostalVoters);
+  saveLocalStorage('kyc_election_voters', cachedPostalVoters);
+  set(ref(rtdb, `voters/postal/${cleanVoter.id}`), cleanVoter).catch(e => console.error(e));
 }
 
 export function updateVoterRecord(voter: Voter): void {
-  const voters = { ...getPostalVoters() };
-  if (voters[voter.id]) {
-    const { voter: cleanVoter } = normalizeVoterRecord({ ...voter, is_postal: true });
-    voters[cleanVoter.id] = cleanVoter;
-    savePostalVoters(voters);
-  }
+  const existing = getPostalVoters()[voter.id];
+  if (!existing) return;
+  const { voter: cleanVoter } = normalizeVoterRecord({ ...voter, is_postal: true });
+  cachedPostalVoters = { ...getPostalVoters(), [cleanVoter.id]: cleanVoter };
+  saveLocalStorage('kyc_election_postal_voters', cachedPostalVoters);
+  saveLocalStorage('kyc_election_voters', cachedPostalVoters);
+  // Targeted update preserves concurrent `has_voted` / `casted_vote` updates from the voter's own phone!
+  const patch: Record<string, any> = {
+    name: cleanVoter.name,
+    pin: cleanVoter.pin,
+    is_postal: true,
+    voter_country: cleanVoter.voter_country || null,
+    voter_contact: cleanVoter.voter_contact || null,
+    pr_url: cleanVoter.pr_url || null,
+  };
+  update(ref(rtdb, `voters/postal/${cleanVoter.id}`), patch).catch(e => console.error(e));
 }
 
 export function deleteVoterRecord(voterId: string): void {
@@ -950,49 +1177,43 @@ export function deleteVoterRecord(voterId: string): void {
   const voters = { ...getPostalVoters() };
   const voter = voters[voterId];
 
-  if (voter && voter.has_voted && voter.casted_vote) {
-    // Postal votes are always published immediately in real time,
-    // so revoking/deleting decrements both live_tallies and published_tallies
-    // without touching evm_pending_tallies.
-    const live = { ...getLiveTallies() };
-    const published = { ...getPublishedTallies() };
-    const meta = { ...getElectionMeta() };
-    const indexMap = ensureCandidateIndexMapSync(getCandidates(), false);
-
-    voter.casted_vote.split(',').map(s => s.trim()).forEach((bit, idx) => {
-      if (bit === '1') {
-        const slot = indexMap.find(entry => entry.index === idx);
-        if (slot && slot.active && slot.cand_id) {
-          const candId = slot.cand_id;
-          if (live[candId] && live[candId] > 0) live[candId] -= 1;
-          if (published[candId] && published[candId] > 0) published[candId] -= 1;
-          if (published[candId] > (live[candId] || 0)) published[candId] = live[candId] || 0;
-        }
+  // Remove only the target voter leaf atomically via transaction so we decrement tallies AT MOST once
+  runTransaction(ref(rtdb, `voters/postal/${voterId}`), (current) => {
+    if (!current) return current;
+    return null;
+  })
+    .then(async (txRes) => {
+      const removed = txRes.snapshot.val();
+      // If voter was deleted by this transaction OR local cache had their ballot, decrement atomically
+      const source = voter && voter.has_voted && voter.casted_vote ? voter : removed;
+      if (source && source.has_voted && source.casted_vote) {
+        const indexMap = cachedCandidateIndexMap;
+        const candIdsToDec: string[] = [];
+        String(source.casted_vote)
+          .split(',')
+          .map((s) => s.trim())
+          .forEach((bit, idx) => {
+            if (bit === '1') {
+              const slot = indexMap.find((entry) => entry.index === idx);
+              if (slot && slot.active && slot.cand_id) {
+                candIdsToDec.push(slot.cand_id);
+              }
+            }
+          });
+        await Promise.all([
+          ...candIdsToDec.map((candId) => adjustCounterTx(`live_tallies/${candId}`, -1)),
+          ...candIdsToDec.map((candId) => adjustCounterTx(`published_tallies/${candId}`, -1)),
+          adjustCounterTx('meta/total_postal_ballots_cast', -1),
+          adjustCounterTx('meta/total_ballots_cast', -1),
+        ]);
       }
-    });
-
-    meta.total_postal_ballots_cast = Math.max(0, meta.total_postal_ballots_cast - 1);
-    meta.total_ballots_cast = Math.max(0, meta.total_ballots_cast - 1);
-
-    cachedLiveTallies = live;
-    cachedPublishedTallies = published;
-    cachedMeta = meta;
-
-    saveLocalStorage('kyc_election_live_tallies', live);
-    saveLocalStorage('kyc_election_published_tallies', published);
-    saveLocalStorage('kyc_election_meta', meta);
-
-    set(ref(rtdb, 'live_tallies'), live).catch(() => {});
-    set(ref(rtdb, 'published_tallies'), published).catch(() => {});
-    set(ref(rtdb, 'meta'), meta).catch(() => {});
-  }
+    })
+    .catch((e) => console.error('deleteVoterRecord tx error:', e));
 
   delete voters[voterId];
   cachedPostalVoters = voters;
   saveLocalStorage('kyc_election_postal_voters', voters);
   saveLocalStorage('kyc_election_voters', voters);
-  set(ref(rtdb, `voters/postal/${voterId}`), null).catch(() => {});
-  remove(ref(rtdb, `voters/postal/${voterId}`)).catch(() => {});
   window.dispatchEvent(new Event('storage_updated'));
 }
 
@@ -1006,41 +1227,7 @@ export function revokeVoterVote(voterId: string): { success: boolean; error?: st
     return { success: false, error: 'Voter has not cast a ballot yet.' };
   }
 
-  if (voter.casted_vote) {
-    const live = { ...getLiveTallies() };
-    const published = { ...getPublishedTallies() };
-    const meta = { ...getElectionMeta() };
-    const indexMap = ensureCandidateIndexMapSync(getCandidates(), false);
-
-    // Postal votes are strictly real-time published, never held in evm_pending_tallies.
-    voter.casted_vote.split(',').map(s => s.trim()).forEach((bit, idx) => {
-      if (bit === '1') {
-        const slot = indexMap.find(entry => entry.index === idx);
-        if (slot && slot.active && slot.cand_id) {
-          const candId = slot.cand_id;
-          if (live[candId] && live[candId] > 0) live[candId] -= 1;
-          if (published[candId] && published[candId] > 0) published[candId] -= 1;
-          if (published[candId] > (live[candId] || 0)) published[candId] = live[candId] || 0;
-        }
-      }
-    });
-
-    meta.total_postal_ballots_cast = Math.max(0, meta.total_postal_ballots_cast - 1);
-    meta.total_ballots_cast = Math.max(0, meta.total_ballots_cast - 1);
-
-    cachedLiveTallies = live;
-    cachedPublishedTallies = published;
-    cachedMeta = meta;
-
-    saveLocalStorage('kyc_election_live_tallies', live);
-    saveLocalStorage('kyc_election_published_tallies', published);
-    saveLocalStorage('kyc_election_meta', meta);
-
-    set(ref(rtdb, 'live_tallies'), live).catch(() => {});
-    set(ref(rtdb, 'published_tallies'), published).catch(() => {});
-    set(ref(rtdb, 'meta'), meta).catch(() => {});
-  }
-
+  const prevCastString = voter.casted_vote || '';
   const { channel: _c, voted_at: _vt, casted_vote: _cv, ...base } = voter;
   const updatedVoter: Voter = {
     ...base,
@@ -1051,9 +1238,37 @@ export function revokeVoterVote(voterId: string): { success: boolean; error?: st
   cachedPostalVoters = voters;
   saveLocalStorage('kyc_election_postal_voters', voters);
   saveLocalStorage('kyc_election_voters', voters);
-  set(ref(rtdb, `voters/postal/${voterId}`), updatedVoter).catch(() => {});
-  window.dispatchEvent(new Event('storage_updated'));
 
+  // Atomic check-and-clear guarantees we decrement tallies EXACTLY ONCE even if two admins click Revoke
+  runTransaction(ref(rtdb, `voters/postal/${voterId}`), (current) => {
+    if (!current || !current.has_voted) return; // abort if already revoked on server
+    return updatedVoter;
+  })
+    .then(async (txRes) => {
+      if (!txRes.committed || !prevCastString) return;
+      const indexMap = cachedCandidateIndexMap;
+      const candIdsToDec: string[] = [];
+      prevCastString
+        .split(',')
+        .map((s) => s.trim())
+        .forEach((bit, idx) => {
+          if (bit === '1') {
+            const slot = indexMap.find((entry) => entry.index === idx);
+            if (slot && slot.active && slot.cand_id) {
+              candIdsToDec.push(slot.cand_id);
+            }
+          }
+        });
+      await Promise.all([
+        ...candIdsToDec.map((candId) => adjustCounterTx(`live_tallies/${candId}`, -1)),
+        ...candIdsToDec.map((candId) => adjustCounterTx(`published_tallies/${candId}`, -1)),
+        adjustCounterTx('meta/total_postal_ballots_cast', -1),
+        adjustCounterTx('meta/total_ballots_cast', -1),
+      ]);
+    })
+    .catch((e) => console.error('revokeVoterVote tx error:', e));
+
+  window.dispatchEvent(new Event('storage_updated'));
   return { success: true };
 }
 
@@ -1241,26 +1456,39 @@ function buildVoteBitstring(selectedCandidateIds: string[], indexMap: CandidateI
  * Forces pending EVM votes to merge into `published_tallies` (e.g., Admin Force Publish or Election Close).
  */
 export function flushLiveToPublished(metaOverride?: ElectionMeta): void {
-  const meta = metaOverride || { ...getElectionMeta() };
-  const live = { ...getLiveTallies() };
+  const baseMeta = metaOverride || { ...getElectionMeta() };
   const inPersonMax = Object.values(getInPersonVotes()).reduce(
     (max, entry) => Math.max(max, entry.voter_number),
-    meta.last_published_at_evm_vote
+    baseMeta.last_published_at_evm_vote
   );
 
-  cachedPublishedTallies = { ...live };
-  cachedEvmPendingTallies = {};
-
-  meta.last_published_at_vote = meta.total_ballots_cast;
-  meta.last_published_at_evm_vote = inPersonMax;
-  meta.evm_pending_count = 0;
-
-  saveLocalStorage('kyc_election_published_tallies', cachedPublishedTallies);
-  saveLocalStorage('kyc_election_evm_pending_tallies', {});
-  set(ref(rtdb, 'published_tallies'), cachedPublishedTallies).catch(e => console.error(e));
-  set(ref(rtdb, 'evm_pending_tallies'), {}).catch(e => console.error(e));
-
-  saveElectionMeta(meta);
+  // Always fetch fresh server state so a stale local cache can NEVER overwrite published_tallies
+  Promise.all([
+    get(ref(rtdb, 'evm_pending_tallies')),
+    get(ref(rtdb, 'meta/total_ballots_cast')),
+  ])
+    .then(async ([pendingSnap, totalBallotsSnap]) => {
+      const pending: Record<string, number> = pendingSnap.exists() ? pendingSnap.val() || {} : {};
+      const entries = Object.entries(pending).filter(([, v]) => Number(v) > 0);
+      if (entries.length > 0) {
+        await Promise.all(
+          entries.map(([candId, count]) =>
+            adjustCounterTx(`published_tallies/${candId}`, Math.floor(Number(count) || 0))
+          )
+        );
+      }
+      await set(ref(rtdb, 'evm_pending_tallies'), {});
+      await update(ref(rtdb, 'meta'), {
+        last_published_at_vote: totalBallotsSnap.exists()
+          ? Number(totalBallotsSnap.val() || 0)
+          : baseMeta.total_ballots_cast,
+        last_published_at_evm_vote: inPersonMax,
+        evm_pending_count: 0,
+      });
+      cachedEvmPendingTallies = {};
+      saveLocalStorage('kyc_election_evm_pending_tallies', {});
+    })
+    .catch((e) => console.error('flushLiveToPublished error:', e));
 }
 
 export function forcePublish(): void {
@@ -1268,66 +1496,97 @@ export function forcePublish(): void {
 }
 
 /**
- * Postal Ballot Cast:
- * - Writes to `voters/postal/{voterId}`.
- * - Updates `live_tallies` AND `published_tallies` in real time.
- * - STRICTLY ISOLATED: does NOT flush or alter `evm_pending_tallies` or `evm_pending_count`!
+ * Postal Ballot Cast (ATOMIC & RACE-FREE):
+ * - Fetches live `candidate_index_map` directly from Firebase RTDB (never overwrites slot order!).
+ * - Runs an atomic `runTransaction` on `voters/postal/{voterId}` ONLY — prevents double voting
+ *   AND guarantees two concurrent postal voters can never erase each other's ballots.
+ * - Increments ONLY selected candidates' `live_tallies/{candId}` & `published_tallies/{candId}`
+ *   plus `meta/total_postal_ballots_cast` & `meta/total_ballots_cast` via atomic `runTransaction`.
  */
-export function castPostalBallot(
+export async function castPostalBallot(
   voterId: string,
   selections: Record<string, string>
-): { success: boolean; error?: string; confirmationHash?: string } {
-  const voters = { ...getPostalVoters() };
-  const voter = voters[voterId];
-  const meta = { ...getElectionMeta() };
-
-  if (meta.status !== 'OPEN') {
-    return { success: false, error: 'Election is closed.' };
-  }
-  if (!voter) {
-    return { success: false, error: 'Invalid Voting ID.' };
-  }
-  if (voter.has_voted) {
-    return { success: false, error: 'Voter has already cast their ballot.' };
-  }
-
-  const selectedCandidateIds = Object.values(selections);
+): Promise<{ success: boolean; error?: string; confirmationHash?: string }> {
+  const selectedCandidateIds = Object.values(selections).filter(Boolean);
   if (selectedCandidateIds.length === 0) {
     return { success: false, error: 'Please select candidates.' };
   }
 
-  const indexMap = ensureCandidateIndexMapSync(getCandidates(), true);
-  const castedVoteString = buildVoteBitstring(selectedCandidateIds, indexMap);
-  const live = { ...getLiveTallies() };
-  const published = { ...getPublishedTallies() };
+  try {
+    // 1. Always verify live election status + live candidate_index_map from RTDB before casting
+    const [statusSnap, indexSnap] = await Promise.all([
+      get(ref(rtdb, 'meta/status')),
+      get(ref(rtdb, 'candidate_index_map')),
+    ]);
 
-  selectedCandidateIds.forEach(candId => {
-    live[candId] = (live[candId] || 0) + 1;
-    published[candId] = (published[candId] || 0) + 1;
-    set(ref(rtdb, `live_tallies/${candId}`), live[candId]).catch(e => console.error(e));
-    set(ref(rtdb, `published_tallies/${candId}`), published[candId]).catch(e => console.error(e));
-  });
+    const liveStatus = statusSnap.exists() ? statusSnap.val() : getElectionMeta().status;
+    if (liveStatus !== 'OPEN') {
+      return { success: false, error: 'Election is closed.' };
+    }
 
-  voters[voterId] = {
-    ...voter,
-    has_voted: true,
-    channel: 'POSTAL',
-    voted_at: new Date().toISOString(),
-    casted_vote: castedVoteString,
-  };
+    const serverIndexMap = indexSnap.exists()
+      ? normalizeIndexMapSnapshot(indexSnap.val())
+      : getCandidateIndexMap();
 
-  meta.total_postal_ballots_cast += 1;
-  meta.total_ballots_cast += 1;
+    if (serverIndexMap.length === 0) {
+      return {
+        success: false,
+        error: 'Election ballot map is not ready yet. Please refresh and try again.',
+      };
+    }
 
-  cachedLiveTallies = live;
-  cachedPublishedTallies = published;
-  saveLocalStorage('kyc_election_live_tallies', live);
-  saveLocalStorage('kyc_election_published_tallies', published);
-  savePostalVoters(voters);
-  saveElectionMeta(meta);
+    const castedVoteString = buildVoteBitstring(selectedCandidateIds, serverIndexMap);
+    const votedAt = new Date().toISOString();
 
-  const hash = 'KYC-PB-' + Math.random().toString(36).substring(2, 9).toUpperCase();
-  return { success: true, confirmationHash: hash };
+    // 2. Atomically lock & mark ONLY this voter's leaf node (`voters/postal/{voterId}`)
+    let rejectionReason = '';
+    const txResult = await runTransaction(ref(rtdb, `voters/postal/${voterId}`), (current) => {
+      if (!current) {
+        rejectionReason = 'Invalid Voting ID.';
+        return; // abort
+      }
+      if (current.has_voted) {
+        rejectionReason = 'Voter has already cast their ballot.';
+        return; // abort (strictly blocks double voting!)
+      }
+      return {
+        ...current,
+        has_voted: true,
+        channel: 'POSTAL',
+        voted_at: votedAt,
+        casted_vote: castedVoteString,
+      };
+    });
+
+    if (!txResult.committed) {
+      return {
+        success: false,
+        error: rejectionReason || 'Could not record ballot. Please check your connection and retry.',
+      };
+    }
+
+    const savedVoter: Voter = txResult.snapshot.val();
+    cachedPostalVoters = { ...cachedPostalVoters, [voterId]: savedVoter };
+    saveLocalStorage('kyc_election_postal_voters', cachedPostalVoters);
+    saveLocalStorage('kyc_election_voters', cachedPostalVoters);
+
+    // 3. Atomically increment ONLY selected candidate counts + postal ballot counters
+    await Promise.all([
+      ...selectedCandidateIds.map((candId) => adjustCounterTx(`live_tallies/${candId}`, 1)),
+      ...selectedCandidateIds.map((candId) => adjustCounterTx(`published_tallies/${candId}`, 1)),
+      adjustCounterTx('meta/total_postal_ballots_cast', 1),
+      adjustCounterTx('meta/total_ballots_cast', 1),
+    ]);
+
+    const hash = 'KYC-PB-' + Math.random().toString(36).substring(2, 9).toUpperCase();
+    return { success: true, confirmationHash: hash };
+  } catch (e: any) {
+    console.error('castPostalBallot error:', e);
+    return {
+      success: false,
+      error: e?.message || 'Network error while submitting your ballot. Please retry.',
+    };
+  }
 }
 
 /**
@@ -1441,12 +1700,13 @@ export function castBoothVote(
 }
 
 export function toggleElectionStatus(newStatus: 'OPEN' | 'CLOSED'): void {
-  const meta = { ...getElectionMeta() };
-  meta.status = newStatus;
+  cachedMeta = { ...cachedMeta, status: newStatus };
+  saveLocalStorage('kyc_election_meta', cachedMeta);
   if (newStatus === 'CLOSED') {
-    flushLiveToPublished(meta);
+    update(ref(rtdb, 'meta'), { status: 'CLOSED' }).catch(e => console.error(e));
+    flushLiveToPublished(cachedMeta);
   } else {
-    saveElectionMeta(meta);
+    update(ref(rtdb, 'meta'), { status: 'OPEN' }).catch(e => console.error(e));
   }
 }
 

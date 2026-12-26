@@ -319,6 +319,7 @@ function drawSeatColumnsChart(
     candidates: Candidate[];
     publishedTallies: Record<string, number>;
     postalVotesByCandidate: Record<string, number>;
+    paperTallies?: Record<string, number>;
     totalRegisteredVoters: number;
     avatarMap: Map<string, HTMLImageElement>;
     scale?: number;
@@ -332,6 +333,7 @@ function drawSeatColumnsChart(
     candidates,
     publishedTallies,
     postalVotesByCandidate,
+    paperTallies,
     totalRegisteredVoters,
     avatarMap,
     scale = 1,
@@ -348,9 +350,20 @@ function drawSeatColumnsChart(
     return;
   }
 
+  const hasPaperSource = Boolean(paperTallies && Object.keys(paperTallies).length > 0);
+  const getCandidateVotes = (candId: string) => {
+    const rawPostal = Math.max(0, Number(postalVotesByCandidate[candId] || 0));
+    const rawPaper = Math.max(0, Number(paperTallies?.[candId] || 0));
+    const rawPublished = Math.max(0, Number(publishedTallies[candId] || 0));
+    const postalVotes = hasPaperSource ? rawPostal : Math.min(rawPublished, rawPostal);
+    const inPersonVotes = hasPaperSource ? rawPaper : Math.max(0, rawPublished - postalVotes);
+    const totalVotes = hasPaperSource ? postalVotes + inPersonVotes : rawPublished;
+    return { postalVotes, inPersonVotes, totalVotes };
+  };
+
   // Sort highest votes first, keep Gold/Silver/Bronze rings on top 3 slots
   const sorted = [...candidates].sort(
-    (a, b) => (publishedTallies[b.id] || 0) - (publishedTallies[a.id] || 0)
+    (a, b) => getCandidateVotes(b.id).totalVotes - getCandidateVotes(a.id).totalVotes
   );
   const rankMap = new Map<string, number>();
   sorted.forEach((c, idx) => rankMap.set(c.id, idx));
@@ -416,10 +429,7 @@ function drawSeatColumnsChart(
     const colCx = startX + i * (colW + slotGap) + colW / 2;
     const barX = colCx - slimBarW / 2;
 
-    const totalVotes = Math.max(0, Number(publishedTallies[cand.id] || 0));
-    const rawPostal = Math.max(0, Number(postalVotesByCandidate[cand.id] || 0));
-    const postalVotes = Math.min(totalVotes, rawPostal);
-    const inPersonVotes = Math.max(0, totalVotes - postalVotes);
+    const { totalVotes, postalVotes, inPersonVotes } = getCandidateVotes(cand.id);
     const shareRatio = denominator > 0 ? Math.min(1, totalVotes / denominator) : 0;
     const displayPct =
       denominator > 0
@@ -714,6 +724,7 @@ export interface SeatResultPngOptions {
   candidates: Candidate[];
   publishedTallies: Record<string, number>;
   postalVotesByCandidate: Record<string, number>;
+  paperTallies?: Record<string, number>;
   totalRegisteredVoters: number;
 }
 
@@ -725,6 +736,7 @@ export async function generateSeatResultPngBlob({
   candidates,
   publishedTallies,
   postalVotesByCandidate,
+  paperTallies,
   totalRegisteredVoters,
 }: SeatResultPngOptions): Promise<Blob> {
   if (typeof document !== 'undefined' && document.fonts?.ready) {
@@ -742,10 +754,17 @@ export async function generateSeatResultPngBlob({
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('Canvas 2D context unavailable');
 
-  const seatTotalVotes = candidates.reduce(
-    (sum, c) => sum + Math.max(0, Number(publishedTallies[c.id] || 0)),
-    0
-  );
+  const hasPaperSource = Boolean(paperTallies && Object.keys(paperTallies).length > 0);
+  const seatTotalVotes = candidates.reduce((sum, c) => {
+    if (hasPaperSource) {
+      return (
+        sum +
+        Math.max(0, Number(postalVotesByCandidate[c.id] || 0)) +
+        Math.max(0, Number(paperTallies?.[c.id] || 0))
+      );
+    }
+    return sum + Math.max(0, Number(publishedTallies[c.id] || 0));
+  }, 0);
   const denominator = Math.max(0, totalRegisteredVoters);
 
   // 1. Editorial Matte Obsidian Base
@@ -837,6 +856,7 @@ export async function generateSeatResultPngBlob({
       candidates,
       publishedTallies,
       postalVotesByCandidate,
+      paperTallies,
       totalRegisteredVoters: denominator,
       avatarMap,
       scale: 1.0,
@@ -901,6 +921,7 @@ export interface AllResultsBoardPngOptions {
   candidates: Record<string, Candidate>;
   publishedTallies: Record<string, number>;
   postalVotesByCandidate: Record<string, number>;
+  paperTallies?: Record<string, number>;
   totalRegisteredVoters: number;
   totalPostalVoters: number;
   totalInPersonVoters: number;
@@ -917,6 +938,7 @@ export async function generateAllResultsBoardPngBlob({
   candidates,
   publishedTallies,
   postalVotesByCandidate,
+  paperTallies,
   totalRegisteredVoters,
   totalPostalVoters,
   totalInPersonVoters,
@@ -1078,10 +1100,17 @@ export async function generateAllResultsBoardPngBlob({
       const ty = MASTHEAD_H + 16 + row * (TILE_H + GRID_GAP_Y);
 
       const seatCandidates = allCandidates.filter((c) => c.seat_id === seat.id);
-      const seatTotalVotes = seatCandidates.reduce(
-        (sum, c) => sum + Math.max(0, Number(publishedTallies[c.id] || 0)),
-        0
-      );
+      const hasPaperSource = Boolean(paperTallies && Object.keys(paperTallies).length > 0);
+      const seatTotalVotes = seatCandidates.reduce((sum, c) => {
+        if (hasPaperSource) {
+          return (
+            sum +
+            Math.max(0, Number(postalVotesByCandidate[c.id] || 0)) +
+            Math.max(0, Number(paperTallies?.[c.id] || 0))
+          );
+        }
+        return sum + Math.max(0, Number(publishedTallies[c.id] || 0));
+      }, 0);
 
       // Clean tile container
       ctx.save();
@@ -1145,6 +1174,7 @@ export async function generateAllResultsBoardPngBlob({
         candidates: seatCandidates,
         publishedTallies,
         postalVotesByCandidate,
+        paperTallies,
         totalRegisteredVoters,
         avatarMap,
         scale: 1.04,

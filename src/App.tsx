@@ -771,6 +771,7 @@ export default function App() {
             candidates={candidates}
             publishedTallies={publishedTallies}
             liveTallies={liveTallies}
+            paperTallies={paperTallies}
             voters={voters}
             inPersonVotes={inPersonVotes}
             candidateIndexMap={candidateIndexMap}
@@ -789,6 +790,7 @@ export default function App() {
             seats={seats}
             candidates={candidates}
             publishedTallies={publishedTallies}
+            paperTallies={paperTallies}
             voters={voters}
             inPersonVotes={inPersonVotes}
             candidateIndexMap={candidateIndexMap}
@@ -812,6 +814,7 @@ export default function App() {
             inPersonVotes={inPersonVotes}
             evmPendingTallies={evmPendingTallies}
             paperTallies={paperTallies}
+            candidateIndexMap={candidateIndexMap}
             boothSession={boothSession}
             liveTallies={liveTallies}
             publishedTallies={publishedTallies}
@@ -873,12 +876,13 @@ export default function App() {
 // ==========================================
 // TAB 1: PUBLIC LIVE RESULTS DASHBOARD
 // ==========================================
-function PublicResultsView({ meta, seats, candidates, publishedTallies, voters, inPersonVotes, candidateIndexMap, onOpenAllResults }: {
+function PublicResultsView({ meta, seats, candidates, publishedTallies, paperTallies, voters, inPersonVotes, candidateIndexMap, onOpenAllResults }: {
   meta: ElectionMeta;
   seats: Record<string, Seat>;
   candidates: Record<string, Candidate>;
   publishedTallies: Record<string, number>;
   liveTallies: Record<string, number>;
+  paperTallies: Record<string, number>;
   voters: Record<string, Voter>;
   inPersonVotes: Record<string, InPersonVote>;
   candidateIndexMap: CandidateIndexEntry[];
@@ -976,6 +980,7 @@ function PublicResultsView({ meta, seats, candidates, publishedTallies, voters, 
                 candidates={candidates}
                 publishedTallies={publishedTallies}
                 postalVotesByCandidate={postalVotesByCandidate}
+                paperTallies={paperTallies}
                 totalRegisteredVoters={totalRegistered}
                 onSelectCandidate={(cand, votes) => setActiveCandidateModal({ cand, votes })}
                 floating
@@ -1053,11 +1058,12 @@ function PublicResultsView({ meta, seats, candidates, publishedTallies, voters, 
 // ==========================================
 // DEDICATED ROUTE: ALL LIVE RESULTS (3x3 GRID)
 // ==========================================
-function AllResultsView({ meta, seats, candidates, publishedTallies, voters, inPersonVotes, candidateIndexMap, onBackToResults }: {
+function AllResultsView({ meta, seats, candidates, publishedTallies, paperTallies, voters, inPersonVotes, candidateIndexMap, onBackToResults }: {
   meta: ElectionMeta;
   seats: Record<string, Seat>;
   candidates: Record<string, Candidate>;
   publishedTallies: Record<string, number>;
+  paperTallies: Record<string, number>;
   voters: Record<string, Voter>;
   inPersonVotes: Record<string, InPersonVote>;
   candidateIndexMap: CandidateIndexEntry[];
@@ -1089,6 +1095,7 @@ function AllResultsView({ meta, seats, candidates, publishedTallies, voters, inP
         candidates,
         publishedTallies,
         postalVotesByCandidate,
+        paperTallies,
         totalRegisteredVoters: totalRegistered,
         totalPostalVoters: postalVotedCount,
         totalInPersonVoters: inPersonCastCount,
@@ -1205,6 +1212,7 @@ function AllResultsView({ meta, seats, candidates, publishedTallies, voters, inP
               candidates={candidates}
               publishedTallies={publishedTallies}
               postalVotesByCandidate={postalVotesByCandidate}
+              paperTallies={paperTallies}
               totalRegisteredVoters={totalRegistered}
               onSelectCandidate={(cand, votes) => setActiveCandidateModal({ cand, votes })}
               compact
@@ -1336,15 +1344,23 @@ function PostalPortalView({ meta, seats, candidates, onWatchLiveResults }: {
 
   const allSeatsSelected = sortedSeats.every(seat => selections[seat.id]);
 
-  const handleSubmitBallot = () => {
-    if (!currentVoter) return;
-    const res = castPostalBallot(currentVoter.id, selections);
-    if (!res.success) {
-      setErrorMsg(res.error || 'Failed.');
-      return;
+  const [isSubmittingBallot, setIsSubmittingBallot] = useState(false);
+
+  const handleSubmitBallot = async () => {
+    if (!currentVoter || isSubmittingBallot) return;
+    setErrorMsg('');
+    setIsSubmittingBallot(true);
+    try {
+      const res = await castPostalBallot(currentVoter.id, selections);
+      if (!res.success) {
+        setErrorMsg(res.error || 'Failed.');
+        return;
+      }
+      setConfirmationHash(res.confirmationHash || 'KYC-PB-CONFIRMED');
+      setStep('receipt');
+    } finally {
+      setIsSubmittingBallot(false);
     }
-    setConfirmationHash(res.confirmationHash || 'KYC-PB-CONFIRMED');
-    setStep('receipt');
   };
 
   return (
@@ -1471,10 +1487,28 @@ function PostalPortalView({ meta, seats, candidates, onWatchLiveResults }: {
             })}
           </div>
 
+          {errorMsg && (
+            <div className="p-3.5 rounded-xl bg-rose-500/20 border border-rose-500/30 text-rose-300 text-xs flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0" />
+              <span>{errorMsg}</span>
+            </div>
+          )}
+
           <div className="flex justify-end gap-3 pt-4 border-t border-white/10">
-            <button onClick={() => setStep('ballot')} className="px-5 py-2.5 border border-white/20 text-xs font-semibold text-white rounded-xl hover:bg-white/10">Back</button>
-            <button onClick={handleSubmitBallot} className="px-6 py-2.5 bg-[#C8372D] text-white text-xs font-semibold rounded-xl hover:bg-[#b02f26] shadow-lg flex items-center gap-2">
-              <Check className="w-4 h-4" /> Confirm & Cast
+            <button
+              onClick={() => setStep('ballot')}
+              disabled={isSubmittingBallot}
+              className="px-5 py-2.5 border border-white/20 text-xs font-semibold text-white rounded-xl hover:bg-white/10 disabled:opacity-50"
+            >
+              Back
+            </button>
+            <button
+              onClick={handleSubmitBallot}
+              disabled={isSubmittingBallot}
+              className="px-6 py-2.5 bg-[#C8372D] text-white text-xs font-semibold rounded-xl hover:bg-[#b02f26] disabled:opacity-60 shadow-lg flex items-center gap-2"
+            >
+              {isSubmittingBallot ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}
+              {isSubmittingBallot ? 'Submitting...' : 'Confirm & Cast'}
             </button>
           </div>
         </div>
@@ -1553,7 +1587,7 @@ function PostalPortalView({ meta, seats, candidates, onWatchLiveResults }: {
 // ==========================================
 // TAB 3: PRESIDING OFFICER ADMIN CONSOLE (WITH FULL CRUD & AUTO-GENERATOR)
 // ==========================================
-function AdminConsoleView({ meta, seats, candidates, voters, inPersonVotes, evmPendingTallies, paperTallies, boothSession, liveTallies, publishedTallies }: {
+function AdminConsoleView({ meta, seats, candidates, voters, inPersonVotes, evmPendingTallies, paperTallies, candidateIndexMap, boothSession, liveTallies, publishedTallies }: {
   meta: ElectionMeta;
   seats: Record<string, Seat>;
   candidates: Record<string, Candidate>;
@@ -1561,6 +1595,7 @@ function AdminConsoleView({ meta, seats, candidates, voters, inPersonVotes, evmP
   inPersonVotes: Record<string, InPersonVote>;
   evmPendingTallies: Record<string, number>;
   paperTallies: Record<string, number>;
+  candidateIndexMap: CandidateIndexEntry[];
   boothSession: BoothSession;
   liveTallies: Record<string, number>;
   publishedTallies: Record<string, number>;
@@ -2130,6 +2165,9 @@ function AdminConsoleView({ meta, seats, candidates, voters, inPersonVotes, evmP
           candidates={candidates}
           publishedTallies={publishedTallies}
           paperTallies={paperTallies}
+          voters={voters}
+          candidateIndexMap={candidateIndexMap}
+          meta={meta}
           onNotify={(text, tone) => setToastMsg({ text, tone })}
         />
       )}
