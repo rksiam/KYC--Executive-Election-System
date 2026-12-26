@@ -14,9 +14,10 @@ import SeatBarChartCard from './components/SeatBarChartCard';
 import SeatFilmstrip from './components/SeatFilmstrip';
 import VoteCastedPhotocard from './components/VoteCastedPhotocard';
 import CandidatesDirectoryView from './components/CandidatesDirectoryView';
+import PaperTallyPanel from './components/PaperTallyPanel';
 import { 
   getElectionMeta, getSeats, getCandidates, getPostalVoters, getInPersonVotes, getEvmPendingTallies,
-  getLiveTallies, getPublishedTallies, getBoothSession, castPostalBallot,
+  getPaperTallies, getLiveTallies, getPublishedTallies, getBoothSession, castPostalBallot,
   authorizeNextEvmVoter, castBoothVote, toggleElectionStatus, forcePublish,
   addVoterRecord, updateVoterRecord, deleteVoterRecord, revokeVoterVote, revokeInPersonVote,
   generateVoterCredentials, updateTotalVoters,
@@ -480,6 +481,7 @@ export default function App() {
   const [voters, setVoters] = useState<Record<string, Voter>>(getPostalVoters());
   const [inPersonVotes, setInPersonVotes] = useState<Record<string, InPersonVote>>(getInPersonVotes());
   const [evmPendingTallies, setEvmPendingTallies] = useState<Record<string, number>>(getEvmPendingTallies());
+  const [paperTallies, setPaperTallies] = useState<Record<string, number>>(getPaperTallies());
   const [liveTallies, setLiveTallies] = useState<Record<string, number>>(getLiveTallies());
   const [publishedTallies, setPublishedTallies] = useState<Record<string, number>>(getPublishedTallies());
   const [boothSession, setBoothSessionState] = useState<BoothSession>(getBoothSession());
@@ -550,6 +552,7 @@ export default function App() {
       setVoters(getPostalVoters());
       setInPersonVotes(getInPersonVotes());
       setEvmPendingTallies(getEvmPendingTallies());
+      setPaperTallies(getPaperTallies());
       setLiveTallies(getLiveTallies());
       setPublishedTallies(getPublishedTallies());
       setBoothSessionState(getBoothSession());
@@ -803,6 +806,7 @@ export default function App() {
             voters={voters}
             inPersonVotes={inPersonVotes}
             evmPendingTallies={evmPendingTallies}
+            paperTallies={paperTallies}
             boothSession={boothSession}
             liveTallies={liveTallies}
             publishedTallies={publishedTallies}
@@ -1406,13 +1410,14 @@ function PostalPortalView({ meta, seats, candidates, onWatchLiveResults }: {
 // ==========================================
 // TAB 3: PRESIDING OFFICER ADMIN CONSOLE (WITH FULL CRUD & AUTO-GENERATOR)
 // ==========================================
-function AdminConsoleView({ meta, seats, candidates, voters, inPersonVotes, evmPendingTallies, boothSession, liveTallies, publishedTallies }: {
+function AdminConsoleView({ meta, seats, candidates, voters, inPersonVotes, evmPendingTallies, paperTallies, boothSession, liveTallies, publishedTallies }: {
   meta: ElectionMeta;
   seats: Record<string, Seat>;
   candidates: Record<string, Candidate>;
   voters: Record<string, Voter>;
   inPersonVotes: Record<string, InPersonVote>;
   evmPendingTallies: Record<string, number>;
+  paperTallies: Record<string, number>;
   boothSession: BoothSession;
   liveTallies: Record<string, number>;
   publishedTallies: Record<string, number>;
@@ -1428,7 +1433,7 @@ function AdminConsoleView({ meta, seats, candidates, voters, inPersonVotes, evmP
   const [settingsPin, setSettingsPin] = useState<string>(meta.pin || '');
   const [settingsSQuestion, setSettingsSQuestion] = useState<string>(meta.s_question || '');
   const [settingsTotalVoters, setSettingsTotalVoters] = useState<string>(String(meta.total_voters ?? 0));
-  const [adminTab, setAdminTab] = useState<'evm' | 'registry' | 'manager' | 'controls'>('evm');
+  const [adminTab, setAdminTab] = useState<'paper' | 'evm' | 'registry' | 'manager' | 'controls'>('paper');
 
   const [isConnected, setIsConnected] = useState<boolean>(getConnectionStatus());
   const [syncing, setSyncing] = useState<boolean>(false);
@@ -1958,12 +1963,24 @@ function AdminConsoleView({ meta, seats, candidates, voters, inPersonVotes, evmP
         </div>
 
         <div className="w-full md:w-auto flex items-center gap-1 bg-black/30 backdrop-blur-md p-1 rounded-xl border border-white/10 overflow-x-auto max-w-full">
-          <button type="button" onClick={() => setAdminTab('evm')} className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-all whitespace-nowrap shrink-0 ${adminTab === 'evm' ? 'bg-white/25 text-white shadow' : 'text-slate-300 hover:text-white'}`}>EVM Booth</button>
-          <button type="button" onClick={() => setAdminTab('registry')} className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-all whitespace-nowrap shrink-0 ${adminTab === 'registry' ? 'bg-white/25 text-white shadow' : 'text-slate-300 hover:text-white'}`}>Voter Registry (CRUD)</button>
-          <button type="button" onClick={() => setAdminTab('manager')} className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-all whitespace-nowrap shrink-0 ${adminTab === 'manager' ? 'bg-white/25 text-white shadow' : 'text-slate-300 hover:text-white'}`}>Seats & Candidates</button>
-          <button type="button" onClick={() => setAdminTab('controls')} className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-all whitespace-nowrap shrink-0 ${adminTab === 'controls' ? 'bg-white/25 text-white shadow' : 'text-slate-300 hover:text-white'}`}>Election Controls</button>
+          <button type="button" onClick={() => setAdminTab('paper')} className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-all whitespace-nowrap shrink-0 cursor-pointer ${adminTab === 'paper' ? 'bg-white/25 text-white shadow' : 'text-slate-300 hover:text-white'}`}>Paper Tally</button>
+          <button type="button" onClick={() => setAdminTab('evm')} className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-all whitespace-nowrap shrink-0 cursor-pointer ${adminTab === 'evm' ? 'bg-white/25 text-white shadow' : 'text-slate-300 hover:text-white'}`}>EVM Booth</button>
+          <button type="button" onClick={() => setAdminTab('registry')} className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-all whitespace-nowrap shrink-0 cursor-pointer ${adminTab === 'registry' ? 'bg-white/25 text-white shadow' : 'text-slate-300 hover:text-white'}`}>Voter Registry (CRUD)</button>
+          <button type="button" onClick={() => setAdminTab('manager')} className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-all whitespace-nowrap shrink-0 cursor-pointer ${adminTab === 'manager' ? 'bg-white/25 text-white shadow' : 'text-slate-300 hover:text-white'}`}>Seats & Candidates</button>
+          <button type="button" onClick={() => setAdminTab('controls')} className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-all whitespace-nowrap shrink-0 cursor-pointer ${adminTab === 'controls' ? 'bg-white/25 text-white shadow' : 'text-slate-300 hover:text-white'}`}>Election Controls</button>
         </div>
       </div>
+
+      {/* Sub-Tab: Manual Paper Ballot Batch Tally */}
+      {adminTab === 'paper' && (
+        <PaperTallyPanel
+          seats={seats}
+          candidates={candidates}
+          publishedTallies={publishedTallies}
+          paperTallies={paperTallies}
+          onNotify={(text, tone) => setToastMsg({ text, tone })}
+        />
+      )}
 
       {/* Sub-Tab 1: EVM Test Simulator (Pre-ESP-8266 Verification) */}
       {adminTab === 'evm' && (() => {

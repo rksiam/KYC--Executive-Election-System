@@ -449,6 +449,7 @@ if (initialMetaLoaded.migrated) {
 let cachedLiveTallies: Record<string, number> = loadStorage('kyc_election_live_tallies', DEFAULT_LIVE_TALLIES);
 let cachedPublishedTallies: Record<string, number> = loadStorage('kyc_election_published_tallies', DEFAULT_PUBLISHED_TALLIES);
 let cachedEvmPendingTallies: Record<string, number> = loadStorage('kyc_election_evm_pending_tallies', DEFAULT_EVM_PENDING_TALLIES);
+let cachedPaperTallies: Record<string, number> = loadStorage('kyc_election_paper_tallies', {});
 let cachedBoothSession: BoothSession = loadStorage('kyc_election_booth_session', DEFAULT_BOOTH_SESSION);
 
 function normalizeIndexMapSnapshot(val: any): CandidateIndexEntry[] {
@@ -603,6 +604,17 @@ export function initRTDBSync() {
       }
     });
 
+    onValue(ref(rtdb, 'paper_tallies'), (snapshot) => {
+      const val = snapshot.val();
+      if (val && typeof val === 'object') {
+        cachedPaperTallies = val;
+        saveLocalStorage('kyc_election_paper_tallies', val);
+      } else {
+        cachedPaperTallies = {};
+        saveLocalStorage('kyc_election_paper_tallies', {});
+      }
+    });
+
     onValue(ref(rtdb, 'booth_session'), (snapshot) => {
       const val = snapshot.val();
       if (val) {
@@ -634,6 +646,7 @@ export async function syncLocalDataToRTDB(): Promise<{ success: boolean; error?:
     await set(ref(rtdb, 'live_tallies'), cachedLiveTallies);
     await set(ref(rtdb, 'published_tallies'), cachedPublishedTallies);
     await set(ref(rtdb, 'evm_pending_tallies'), cachedEvmPendingTallies);
+    await set(ref(rtdb, 'paper_tallies'), cachedPaperTallies);
     await set(ref(rtdb, 'booth_session'), cachedBoothSession);
 
     return { success: true };
@@ -731,6 +744,65 @@ export function getPublishedTallies(): Record<string, number> {
 
 export function getEvmPendingTallies(): Record<string, number> {
   return cachedEvmPendingTallies;
+}
+
+export function getPaperTallies(): Record<string, number> {
+  return cachedPaperTallies;
+}
+
+/**
+ * Commits exact manual paper-ballot vote counts for one or more candidates in a single batch.
+ * Applies ONLY the delta (newPaper - previousPaper) to both `live_tallies` and `published_tallies`
+ * so postal votes (and any test EVM votes) stay untouched while live bars update immediately.
+ */
+export function submitPaperTallyBatch(
+  updates: Record<string, number>
+): { success: boolean; updatedCount: number; netDelta: number } {
+  const entries = Object.entries(updates);
+  if (entries.length === 0) {
+    return { success: true, updatedCount: 0, netDelta: 0 };
+  }
+
+  const paper = { ...getPaperTallies() };
+  const live = { ...getLiveTallies() };
+  const published = { ...getPublishedTallies() };
+
+  let updatedCount = 0;
+  let netDelta = 0;
+
+  entries.forEach(([candId, rawVal]) => {
+    const nextCount = Math.max(0, Math.floor(Number.isFinite(rawVal) ? rawVal : 0));
+    const prevCount = Math.max(0, Math.floor(Number(paper[candId] || 0)));
+    const delta = nextCount - prevCount;
+
+    if (delta !== 0 || paper[candId] === undefined) {
+      paper[candId] = nextCount;
+      if (delta !== 0) {
+        live[candId] = Math.max(0, (Number(live[candId]) || 0) + delta);
+        published[candId] = Math.max(0, (Number(published[candId]) || 0) + delta);
+        netDelta += delta;
+      }
+      updatedCount += 1;
+    }
+  });
+
+  if (updatedCount === 0) {
+    return { success: true, updatedCount: 0, netDelta: 0 };
+  }
+
+  cachedPaperTallies = paper;
+  cachedLiveTallies = live;
+  cachedPublishedTallies = published;
+
+  saveLocalStorage('kyc_election_paper_tallies', paper);
+  saveLocalStorage('kyc_election_live_tallies', live);
+  saveLocalStorage('kyc_election_published_tallies', published);
+
+  set(ref(rtdb, 'paper_tallies'), paper).catch(e => console.error(e));
+  set(ref(rtdb, 'live_tallies'), live).catch(e => console.error(e));
+  set(ref(rtdb, 'published_tallies'), published).catch(e => console.error(e));
+
+  return { success: true, updatedCount, netDelta };
 }
 
 export function getBoothSession(): BoothSession {
@@ -1038,6 +1110,7 @@ export async function resetElectionSystem(): Promise<void> {
   cachedLiveTallies = live;
   cachedPublishedTallies = published;
   cachedEvmPendingTallies = {};
+  cachedPaperTallies = {};
 
   const cleanIndexMap = buildDefaultCandidateIndexMap(candidates);
   cachedCandidateIndexMap = cleanIndexMap;
@@ -1065,6 +1138,7 @@ export async function resetElectionSystem(): Promise<void> {
   saveLocalStorage('kyc_election_live_tallies', live);
   saveLocalStorage('kyc_election_published_tallies', published);
   saveLocalStorage('kyc_election_evm_pending_tallies', {});
+  saveLocalStorage('kyc_election_paper_tallies', {});
   saveLocalStorage('kyc_election_candidate_index_map', cleanIndexMap);
   saveLocalStorage('kyc_election_postal_voters', cleanPostal);
   saveLocalStorage('kyc_election_in_person_votes', {});
@@ -1078,6 +1152,7 @@ export async function resetElectionSystem(): Promise<void> {
     set(ref(rtdb, 'live_tallies'), live).catch(() => {}),
     set(ref(rtdb, 'published_tallies'), published).catch(() => {}),
     set(ref(rtdb, 'evm_pending_tallies'), {}).catch(() => {}),
+    set(ref(rtdb, 'paper_tallies'), {}).catch(() => {}),
     set(ref(rtdb, 'candidate_index_map'), cleanIndexMap).catch(() => {}),
     set(ref(rtdb, 'voters'), { postal: cleanPostal, 'in-person': {} }).catch(() => {}),
     set(ref(rtdb, 'booth_session'), booth).catch(() => {}),
