@@ -811,11 +811,38 @@ export default function App() {
       </main>
 
       {/* Footer */}
-      <footer className="backdrop-blur-md bg-white/5 border-t border-white/10 py-6 px-6 text-center text-xs text-slate-400 relative z-20">
-        <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-4">
-          <div>
-            <p className="font-semibold text-slate-200">Kalaigobindopur Youth Club Election Commission</p>
+      <footer className="backdrop-blur-md bg-white/5 border-t border-white/10 py-4 sm:py-5 px-4 sm:px-6 text-center text-xs text-slate-400 relative z-20">
+        <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-center sm:justify-between gap-2 sm:gap-4">
+          <div className="min-w-0">
+            <p className="font-semibold text-slate-200 inline-flex items-center gap-1.5 whitespace-nowrap">
+              <svg
+                className="w-3.5 h-3.5 shrink-0 text-slate-300"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <circle cx="12" cy="12" r="10" />
+                <path d="M14.83 14.83a4 4 0 1 1 0-5.66" />
+              </svg>
+              <span>KYC Election Commission 2027</span>
+            </p>
           </div>
+
+          <p className="text-slate-400 whitespace-nowrap">
+            Designed and Developed by{' '}
+            <a
+              href="https://www.facebook.com/siyam696/"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="font-semibold text-[#F2C14E] hover:text-[#F7DC88] underline decoration-[#F2C14E]/45 underline-offset-4 hover:decoration-[#F7DC88] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F2C14E]/60 rounded-sm"
+            >
+              Siam
+            </a>
+          </p>
         </div>
       </footer>
 
