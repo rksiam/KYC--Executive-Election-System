@@ -763,7 +763,11 @@ export default function App() {
       </header>
 
       {/* Main Content Viewport */}
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 py-2 sm:px-6 sm:py-4 md:px-8 md:py-4 relative z-10">
+      <main
+        className={`flex-1 max-w-7xl w-full mx-auto px-4 pt-2 sm:px-6 sm:pt-4 md:px-8 md:pt-4 relative z-10 ${
+          activeTab === 'results' ? 'pb-16 sm:pb-14' : 'pb-2 sm:pb-4 md:pb-4'
+        }`}
+      >
         {activeTab === 'results' && (
           <PublicResultsView
             meta={meta}
@@ -822,8 +826,14 @@ export default function App() {
         )}
       </main>
 
-      {/* Slim Footer */}
-      <footer className="backdrop-blur-md bg-white/5 border-t border-white/10 py-1.5 sm:py-2.5 px-3 sm:px-6 text-center text-[10px] sm:text-xs leading-tight text-slate-400 relative z-20">
+      {/* Slim Footer (pinned persistently to bottom on Live Results) */}
+      <footer
+        className={`border-t border-white/10 px-3 sm:px-6 text-center text-[10px] sm:text-xs leading-tight text-slate-400 ${
+          activeTab === 'results'
+            ? 'fixed bottom-0 inset-x-0 z-40 backdrop-blur-xl bg-[#0B0F17]/80 supports-[backdrop-filter]:bg-[#0B0F17]/65 pt-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))] sm:pt-2.5 sm:pb-[max(0.625rem,env(safe-area-inset-bottom))]'
+            : 'relative z-20 backdrop-blur-md bg-white/5 py-1.5 sm:py-2.5'
+        }`}
+      >
         <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-center sm:justify-between gap-0.5 sm:gap-4">
           <div className="min-w-0">
             <p className="font-semibold text-slate-200 inline-flex items-center gap-1 whitespace-nowrap">

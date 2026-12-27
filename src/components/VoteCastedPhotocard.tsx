@@ -699,7 +699,7 @@ async function generatePhotocardPngBlob(
   ctx.restore();
 
   // 10. Editorial Bottom Rule, Commission Attribution & Verification QR Badge
-  const footY = 910;
+  const footY = 875;
   const footGrad = ctx.createLinearGradient(104, footY, SIZE - 104, footY);
   footGrad.addColorStop(0, 'rgba(255, 255, 255, 0)');
   footGrad.addColorStop(0.25, 'rgba(242, 193, 78, 0.4)');
@@ -712,8 +712,10 @@ async function generatePhotocardPngBlob(
   ctx.lineTo(SIZE - 104, footY);
   ctx.stroke();
 
+  const footerCenterY = footY + 62; // or change to any Y you want
+
   ctx.save();
-  ctx.translate(106, footY + 46);
+  ctx.translate(106, footerCenterY);
   ctx.rotate(Math.PI / 4);
   ctx.fillStyle = '#F2C14E';
   ctx.fillRect(-4.5, -4.5, 9, 9);
@@ -724,18 +726,18 @@ async function generatePhotocardPngBlob(
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
   ctx.fillText(
-    'KYC ELECTION COMMISSION  ·  VERIFIED POSTAL BALLOT',
+    'KYC ELECTION COMMISSION  ·  Scan For Results >>',
     124,
-    footY + 46
+    footerCenterY,
   );
 
   // Rounded-outline QR badge with tiny URL hint at bottom-right
   drawQrBadgeOnCanvas(ctx, {
-    rightX: SIZE - 96,
-    bottomY: 984,
-    size: 80,
-    padding: 7,
-    radius: 13,
+    rightX: SIZE - 108,
+    bottomY: 988,
+    size: 100,
+    padding: 8,
+    radius: 14,
     hintFontSize: 10,
     borderColor: 'rgba(242, 193, 78, 0.58)',
     hintColor: '#94A3B8',
@@ -962,31 +964,6 @@ export default function VoteCastedPhotocard({
             </div>
           </div>
 
-          <div className="relative z-10 px-[6%] pb-[3.5%] pt-[2%] space-y-1.5">
-            <div className="h-px w-full bg-gradient-to-r from-transparent via-[#F2C14E]/45 to-transparent" />
-            <div className="flex items-end justify-between gap-2 pt-0.5">
-              <div className="flex items-center gap-1.5 pb-1 min-w-0">
-                <span className="w-1.5 h-1.5 rotate-45 bg-[#F2C14E] shrink-0" />
-                <p className="text-[7px] sm:text-[8px] font-tabular font-semibold tracking-[0.11em] text-slate-400 uppercase leading-tight">
-                  KYC Election Commission · Verified Postal Ballot
-                </p>
-              </div>
-              {qrDataUrl && (
-                <div className="flex flex-col items-end shrink-0">
-                  <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-lg bg-white p-0.5 border border-[#F2C14E]/60 shadow-sm overflow-hidden">
-                    <img
-                      src={qrDataUrl}
-                      alt="KYC Election Portal QR Code"
-                      className="w-full h-full object-contain rounded-[4px]"
-                    />
-                  </div>
-                  <span className="text-[5px] sm:text-[5.5px] font-tabular text-slate-400 leading-none mt-0.5 tracking-tight">
-                    {ELECTION_PORTAL_SHORT_HINT}
-                  </span>
-                </div>
-              )}
-            </div>
-          </div>
         </div>
       </div>
 

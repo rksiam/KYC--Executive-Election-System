@@ -89,7 +89,7 @@ export function drawQrBadgeOnCanvas(
     borderColor = 'rgba(242, 193, 78, 0.58)',
     hintColor = '#94A3B8',
     hintText = ELECTION_PORTAL_SHORT_HINT,
-    showHint = true,
+    showHint = false,
   } = options;
 
   const boxX = rightX - size;

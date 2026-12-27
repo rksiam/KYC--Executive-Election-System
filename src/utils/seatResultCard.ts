@@ -268,6 +268,118 @@ function drawEditorialBackground(ctx: CanvasRenderingContext2D, w: number, h: nu
   ctx.fillRect(0, 0, w, h);
 }
 
+interface AuroraAtmosphereOptions {
+  x?: number;
+  y?: number;
+  w: number;
+  h: number;
+  glowIntensity?: number;
+  particleCount?: number;
+  particleScale?: number;
+  particleAlphaScale?: number;
+  seed?: number;
+}
+
+/**
+ * Renders the Vote Casted photocard's deep obsidian gradient base, layered
+ * crimson/gold/emerald radial aurora glows, and deterministic starfield specks
+ * (without gold inner border or corner L-brackets).
+ */
+function drawAuroraAtmosphere(
+  ctx: CanvasRenderingContext2D,
+  {
+    x = 0,
+    y = 0,
+    w,
+    h,
+    glowIntensity = 1,
+    particleCount = 110,
+    particleScale = 1,
+    particleAlphaScale = 1,
+    seed: initialSeed = 20201225,
+  }: AuroraAtmosphereOptions
+) {
+  const maxDim = Math.max(w, h);
+
+  // 1. Deep Obsidian Cosmic Base
+  const bg = ctx.createLinearGradient(x, y, x + w, y + h);
+  bg.addColorStop(0, '#070A12');
+  bg.addColorStop(0.48, '#0D1422');
+  bg.addColorStop(1, '#060A13');
+  ctx.fillStyle = bg;
+  ctx.fillRect(x, y, w, h);
+
+  // 2. Layered Atmospheric Aurora Glows (matching VoteCastedPhotocard proportions)
+  const cX = x + w * 0.194;
+  const cY = y + h * 0.194;
+  const glowCrimson = ctx.createRadialGradient(
+    cX,
+    cY,
+    maxDim * 0.018,
+    cX,
+    cY,
+    maxDim * 0.5
+  );
+  glowCrimson.addColorStop(0, `rgba(200, 55, 45, ${(0.28 * glowIntensity).toFixed(4)})`);
+  glowCrimson.addColorStop(0.55, `rgba(200, 55, 45, ${(0.08 * glowIntensity).toFixed(4)})`);
+  glowCrimson.addColorStop(1, 'rgba(200, 55, 45, 0)');
+  ctx.fillStyle = glowCrimson;
+  ctx.fillRect(x, y, w, h);
+
+  const gX = x + w * 0.796;
+  const gY = y + h * 0.704;
+  const glowGold = ctx.createRadialGradient(
+    gX,
+    gY,
+    maxDim * 0.028,
+    gX,
+    gY,
+    maxDim * 0.481
+  );
+  glowGold.addColorStop(0, `rgba(242, 193, 78, ${(0.22 * glowIntensity).toFixed(4)})`);
+  glowGold.addColorStop(0.5, `rgba(232, 122, 62, ${(0.08 * glowIntensity).toFixed(4)})`);
+  glowGold.addColorStop(1, 'rgba(242, 193, 78, 0)');
+  ctx.fillStyle = glowGold;
+  ctx.fillRect(x, y, w, h);
+
+  const eX = x + w * 0.676;
+  const eY = y + h * 0.5;
+  const glowEmerald = ctx.createRadialGradient(
+    eX,
+    eY,
+    maxDim * 0.009,
+    eX,
+    eY,
+    maxDim * 0.315
+  );
+  glowEmerald.addColorStop(0, `rgba(59, 142, 85, ${(0.16 * glowIntensity).toFixed(4)})`);
+  glowEmerald.addColorStop(1, 'rgba(59, 142, 85, 0)');
+  ctx.fillStyle = glowEmerald;
+  ctx.fillRect(x, y, w, h);
+
+  // 3. Deterministic Starfield Specks
+  let seed = initialSeed >>> 0;
+  const rand = () => {
+    seed = (seed * 1664525 + 1013904223) % 4294967296;
+    return seed / 4294967296;
+  };
+  for (let i = 0; i < particleCount; i++) {
+    const sx = x + rand() * w;
+    const sy = y + rand() * h;
+    const sr = (rand() * 1.65 + 0.35) * particleScale;
+    const alpha = (rand() * 0.55 + 0.12) * particleAlphaScale;
+    ctx.beginPath();
+    ctx.arc(sx, sy, sr, 0, Math.PI * 2);
+    ctx.fillStyle =
+      i % 9 === 0
+        ? `rgba(242, 193, 78, ${alpha.toFixed(4)})`
+        : i % 13 === 0
+          ? `rgba(110, 231, 183, ${(alpha * 0.85).toFixed(4)})`
+          : `rgba(255, 255, 255, ${alpha.toFixed(4)})`;
+    ctx.fill();
+  }
+}
+
 function drawStackedLegend(
   ctx: CanvasRenderingContext2D,
   rightX: number,
@@ -285,8 +397,8 @@ function drawStackedLegend(
   ctx.textAlign = 'left';
 
   const items = [
-    { label: 'In-Person', c0: IN_PERSON_BASE, c1: IN_PERSON_TOP },
-    { label: 'Postal', c0: POSTAL_BASE, c1: POSTAL_TOP },
+    { label: 'অনলাইন', c0: POSTAL_BASE, c1: POSTAL_TOP },
+    { label: 'ব্যালট', c0: IN_PERSON_BASE, c1: IN_PERSON_TOP },
   ];
 
   // Align left edge of both swatches cleanly so stacked view forms a razor-sharp block
@@ -767,19 +879,31 @@ export async function generateSeatResultPngBlob({
   }, 0);
   const denominator = Math.max(0, totalRegisteredVoters);
 
-  // 1. Editorial Matte Obsidian Base
-  drawEditorialBackground(ctx, SIZE, SIZE);
+  // 1. Deep Obsidian Aurora Glows + Seeded Particle Field (matching Vote Casted photocard)
+  drawAuroraAtmosphere(ctx, {
+    w: SIZE,
+    h: SIZE,
+    glowIntensity: 1,
+    particleCount: 110,
+    particleScale: 1,
+    particleAlphaScale: 1,
+    seed: 20201225,
+  });
 
-  // 2. Architectural Outer Frame + Thin 5-Color Crest Stripe + Hairline Inner Rule
+  // 2. Architectural Outer Frame + Thin 5-Color Crest Stripe
   const pad = 42;
   const panelW = SIZE - pad * 2;
   const panelH = SIZE - pad * 2;
   ctx.save();
   drawRoundedRectPath(ctx, pad, pad, panelW, panelH, 28);
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.025)';
+  const panelFill = ctx.createLinearGradient(pad, pad, pad + panelW, pad + panelH);
+  panelFill.addColorStop(0, 'rgba(255, 255, 255, 0.045)');
+  panelFill.addColorStop(0.5, 'rgba(255, 255, 255, 0.015)');
+  panelFill.addColorStop(1, 'rgba(255, 255, 255, 0.032)');
+  ctx.fillStyle = panelFill;
   ctx.fill();
   ctx.lineWidth = 1.5;
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.16)';
   ctx.stroke();
 
   ctx.save();
@@ -866,7 +990,7 @@ export async function generateSeatResultPngBlob({
   }
 
   // 6. Editorial Footer: Left Commission Attribution + Right Rounded QR Badge
-  const footRuleY = 882;
+  const footRuleY = 870;
   ctx.strokeStyle = 'rgba(255, 255, 255, 0.12)';
   ctx.lineWidth = 1;
   ctx.beginPath();
@@ -876,7 +1000,7 @@ export async function generateSeatResultPngBlob({
 
   // Accent diamond tick at left of footer
   ctx.save();
-  ctx.translate(marginX + 6, footRuleY + 46);
+  ctx.translate(marginX + 6, footRuleY + 72);
   ctx.rotate(Math.PI / 4);
   ctx.fillStyle = '#F9DC6C';
   ctx.fillRect(-4, -4, 8, 8);
@@ -886,17 +1010,17 @@ export async function generateSeatResultPngBlob({
   ctx.textBaseline = 'alphabetic';
   ctx.fillStyle = '#F8FAFC';
   ctx.font = '700 16px "Plus Jakarta Sans", system-ui, sans-serif';
-  ctx.fillText('OFFICIAL ELECTION COMMISSION', marginX + 22, footRuleY + 44);
+  ctx.fillText('KYC ELECTION COMMISSION', marginX + 22, footRuleY + 65);
 
   ctx.fillStyle = '#94A3B8';
   ctx.font = '500 13px "JetBrains Mono", monospace';
-  ctx.fillText('FINAL CERTIFIED RESULT  ·  SCAN TO VERIFY LIVE', marginX + 22, footRuleY + 67);
+  ctx.fillText('FINAL CERTIFIED RESULT  ·  SCAN TO VERIFY LIVE', marginX + 22, footRuleY + 90);
 
   // Crisp Rounded-Outline QR Code at Bottom-Right
   drawQrBadgeOnCanvas(ctx, {
     rightX: SIZE - marginX,
-    bottomY: 988,
-    size: 86,
+    bottomY: 1012,
+    size: 118,
     padding: 8,
     radius: 14,
     hintFontSize: 10.5,
@@ -1112,23 +1236,44 @@ export async function generateAllResultsBoardPngBlob({
         return sum + Math.max(0, Number(publishedTallies[c.id] || 0));
       }, 0);
 
-      // Clean tile container
+      // Seat card tile with subtle, scaled-down clipped aurora glows & particles
       ctx.save();
       drawRoundedRectPath(ctx, tx, ty, tileW, TILE_H, 28);
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.028)';
-      ctx.fill();
-      ctx.lineWidth = 1.5;
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.13)';
-      ctx.stroke();
+      ctx.clip();
+
+      drawAuroraAtmosphere(ctx, {
+        x: tx,
+        y: ty,
+        w: tileW,
+        h: TILE_H,
+        glowIntensity: 0.62,
+        particleCount: 44,
+        particleScale: 0.9,
+        particleAlphaScale: 0.65,
+        seed: 20201225 + seat.order * 7919,
+      });
+
+      const tileGlass = ctx.createLinearGradient(tx, ty, tx + tileW, ty + TILE_H);
+      tileGlass.addColorStop(0, 'rgba(255, 255, 255, 0.038)');
+      tileGlass.addColorStop(0.5, 'rgba(255, 255, 255, 0.012)');
+      tileGlass.addColorStop(1, 'rgba(255, 255, 255, 0.028)');
+      ctx.fillStyle = tileGlass;
+      ctx.fillRect(tx, ty, tileW, TILE_H);
 
       // Subtle orange/yellow hairline top accent bar inside tile
-      drawRoundedRectPath(ctx, tx, ty, tileW, TILE_H, 28);
-      ctx.clip();
       const topBarGrad = ctx.createLinearGradient(tx, ty, tx + tileW, ty);
       topBarGrad.addColorStop(0, 'rgba(242, 140, 51, 0.65)');
       topBarGrad.addColorStop(1, 'rgba(249, 220, 108, 0.65)');
       ctx.fillStyle = topBarGrad;
       ctx.fillRect(tx, ty, tileW, 4);
+      ctx.restore();
+
+      // Crisp rounded border drawn above clipped atmosphere
+      ctx.save();
+      drawRoundedRectPath(ctx, tx, ty, tileW, TILE_H, 28);
+      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
+      ctx.stroke();
       ctx.restore();
 
       // Tile Header: Seat Order + Title + Total Votes
