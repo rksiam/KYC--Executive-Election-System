@@ -12,7 +12,7 @@ import {
 import StarryBackground from './components/StarryBackground';
 import SeatBarChartCard from './components/SeatBarChartCard';
 import SeatFilmstrip from './components/SeatFilmstrip';
-import VoteCastedPhotocard from './components/VoteCastedPhotocard';
+import VoteCastedPhotocard, { generatePhotocardPngBlob, getCountryIsoCode } from './components/VoteCastedPhotocard';
 import CandidatesDirectoryView from './components/CandidatesDirectoryView';
 import PaperTallyPanel from './components/PaperTallyPanel';
 import { generateAllResultsBoardPngBlob } from './utils/seatResultCard';
@@ -1638,6 +1638,30 @@ function AdminConsoleView({ meta, seats, candidates, voters, inPersonVotes, evmP
     onConfirm: () => Promise<void> | void;
   } | null>(null);
   const [confirmBusy, setConfirmBusy] = useState<boolean>(false);
+  const [downloadingCardVoterId, setDownloadingCardVoterId] = useState<string | null>(null);
+
+  const handleDownloadVoterPhotocard = async (voter: Voter) => {
+    setDownloadingCardVoterId(voter.id);
+    try {
+      const countryLabel = voter.voter_country?.trim() || 'Bangladesh';
+      const isoCode = getCountryIsoCode(voter.voter_country);
+      const blob = await generatePhotocardPngBlob(voter, countryLabel, isoCode);
+      const url = URL.createObjectURL(blob);
+      const safeId = (voter.id || 'voter').replace(/[^a-zA-Z0-9_-]/g, '');
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = `vote-casted-${safeId}.png`;
+      document.body.appendChild(anchor);
+      anchor.click();
+      document.body.removeChild(anchor);
+      window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+      setToastMsg({ text: `Downloaded photocard for "${voter.name}".`, tone: 'success' });
+    } catch {
+      setToastMsg({ text: `Failed to generate photocard for "${voter.name}".`, tone: 'error' });
+    } finally {
+      setDownloadingCardVoterId(null);
+    }
+  };
 
   useEffect(() => {
     const unsubscribe = addConnectionListener((status) => {
@@ -2702,6 +2726,25 @@ function AdminConsoleView({ meta, seats, candidates, voters, inPersonVotes, evmP
                                 <MessageCircle className="w-3 h-3" /> Invite
                               </button>
                             )}
+
+                            {/* Download Vote Casted Photocard Button */}
+                            <button
+                              type="button"
+                              onClick={() => handleDownloadVoterPhotocard(v)}
+                              disabled={downloadingCardVoterId === v.id}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 bg-[#F2C14E]/20 text-[#F7DC88] border border-[#F2C14E]/30 rounded text-[10px] font-semibold hover:bg-[#F2C14E]/30 disabled:opacity-60 active:scale-95 transition-transform duration-150 cursor-pointer"
+                              title="Download this voter's Vote Casted photocard PNG"
+                            >
+                              {downloadingCardVoterId === v.id ? (
+                                <>
+                                  <RefreshCw className="w-3 h-3 animate-spin" /> Saving...
+                                </>
+                              ) : (
+                                <>
+                                  <Download className="w-3 h-3" /> Download
+                                </>
+                              )}
+                            </button>
 
                             {/* Revoke Vote Button */}
                             {v.has_voted && (

@@ -391,7 +391,7 @@ function wrapLines(
   return lines.slice(0, maxLines);
 }
 
-async function generatePhotocardPngBlob(
+export async function generatePhotocardPngBlob(
   voter: Voter,
   countryLabel: string,
   isoCode: string
