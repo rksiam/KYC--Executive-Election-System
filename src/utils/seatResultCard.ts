@@ -1349,7 +1349,7 @@ export async function generateAllResultsBoardPngBlob({
   ctx.textBaseline = 'alphabetic';
   ctx.fillStyle = '#FFFFFF';
   ctx.font = '700 28px "Plus Jakarta Sans", system-ui, sans-serif';
-  ctx.fillText('OFFICIAL ELECTION COMMISSION', INNER_MARGIN + 38, footRuleY + 82);
+  ctx.fillText('kYC ELECTION COMMISSION', INNER_MARGIN + 38, footRuleY + 82);
 
   ctx.fillStyle = '#94A3B8';
   ctx.font = '500 20px "JetBrains Mono", monospace';
@@ -1361,8 +1361,8 @@ export async function generateAllResultsBoardPngBlob({
 
   // High-res Rounded-Outline QR Code at Bottom-Right
   drawQrBadgeOnCanvas(ctx, {
-    rightX: WIDTH - INNER_MARGIN,
-    bottomY: HEIGHT - OUTER_PAD - 52,
+    rightX: WIDTH - INNER_MARGIN, //0
+    bottomY: HEIGHT - OUTER_PAD - 5, //52
     size: 138,
     padding: 12,
     radius: 20,
