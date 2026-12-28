@@ -1,7 +1,7 @@
 {
   "projectId": "kalaigobindapur-youth-club",
   "appId": "1:911637610669:web:d6c15fbe9734bc4b524624",
-  "apiKey": "API-KEY",
+  "apiKey": "${{secrets.API_KEY}}",
   "authDomain": "kalaigobindapur-youth-club.firebaseapp.com",
   "databaseURL": "https://kalaigobindapur-youth-club-default-rtdb.asia-southeast1.firebasedatabase.app",
   "storageBucket": "kalaigobindapur-youth-club.firebasestorage.app",
